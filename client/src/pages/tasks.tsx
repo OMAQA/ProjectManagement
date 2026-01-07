@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTasks, useCreateTask, useUpdateTask, useDeleteTask, useTaskComments, useCreateComment } from "@/hooks/use-tasks";
 import { useProjects } from "@/hooks/use-projects";
+import { useUsers } from "@/hooks/use-users";
 import { LayoutShell } from "@/components/layout-shell";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -273,6 +274,7 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
   const createMutation = useCreateTask();
   const updateMutation = useUpdateTask();
   const { data: projects } = useProjects();
+  const { data: users } = useUsers();
   
   const form = useForm<z.infer<typeof taskSchema>>({
     resolver: zodResolver(taskSchema),
@@ -295,8 +297,12 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
   });
 
   const onSubmit = (data: z.infer<typeof taskSchema>) => {
+    const submissionData = {
+      ...data,
+      assignedTo: data.assignedTo === "unassigned" ? null : data.assignedTo
+    };
     if (initialData) {
-      updateMutation.mutate({ id: initialData.taskId, ...data }, {
+      updateMutation.mutate({ id: initialData.taskId, ...submissionData }, {
         onSuccess: () => {
           toast({ title: "Task updated" });
           onOpenChange(false);
@@ -304,7 +310,7 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
         }
       });
     } else {
-      createMutation.mutate(data, {
+      createMutation.mutate(submissionData as any, {
         onSuccess: () => {
           toast({ title: "Task created" });
           onOpenChange(false);
@@ -354,7 +360,21 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Assigned To</Label>
-                <Input {...form.register("assignedTo")} placeholder="Name or Email" />
+                <Controller
+                  control={form.control}
+                  name="assignedTo"
+                  render={({ field }) => (
+                    <Select onValueChange={field.onChange} value={field.value || "unassigned"}>
+                      <SelectTrigger><SelectValue placeholder="Select User" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="unassigned">Unassigned</SelectItem>
+                        {users?.map(user => (
+                          <SelectItem key={user.userId} value={user.email}>{user.fullName} ({user.email})</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
               </div>
               <div className="space-y-2">
                 <Label>Priority</Label>
