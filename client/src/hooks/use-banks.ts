@@ -37,7 +37,7 @@ export function useBanks(params?: { page?: number, limit?: number }) {
         logger.debug('Banks', 'fetchBanks', 'OUTPUT', `Fetched ${parsed.data.length} banks`);
         return parsed;
       } catch (error) {
-        logger.error('Banks', 'fetchBanks', 'ERROR', error);
+        logger.error('Banks', 'fetchBanks', 'ERROR', String(error));
         throw error;
       }
     },
@@ -61,7 +61,7 @@ export function useCreateBank() {
         logger.debug('Banks', 'createBank', 'OUTPUT', `Created bank ${result.bankId}`);
         return result;
       } catch (error) {
-        logger.error('Banks', 'createBank', 'ERROR', error);
+        logger.error('Banks', 'createBank', 'ERROR', String(error));
         throw error;
       }
     },
@@ -73,15 +73,23 @@ export function useUpdateBank() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, ...data }: { id: number } & Partial<InsertBank>) => {
-      const url = buildUrl(api.banks.update.path, { id });
-      const res = await fetch(url, {
-        method: "PUT",
-        headers: getMutationHeaders(),
-        body: JSON.stringify(data),
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to update bank");
-      return api.banks.update.responses[200].parse(await res.json());
+      logger.debug('Banks', 'updateBank', 'INPUT', JSON.stringify({ id, ...data }));
+      try {
+        const url = buildUrl(api.banks.update.path, { id });
+        const res = await fetch(url, {
+          method: "PUT",
+          headers: getMutationHeaders(),
+          body: JSON.stringify(data),
+          credentials: "include",
+        });
+        if (!res.ok) throw new Error("Failed to update bank");
+        const result = api.banks.update.responses[200].parse(await res.json());
+        logger.debug('Banks', 'updateBank', 'OUTPUT', `Updated bank ${id}`);
+        return result;
+      } catch (error) {
+        logger.error('Banks', 'updateBank', 'ERROR', String(error));
+        throw error;
+      }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.banks.list.path] }),
   });
@@ -91,13 +99,20 @@ export function useDeleteBank() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: number) => {
-      const url = buildUrl(api.banks.delete.path, { id });
-      const res = await fetch(url, { 
-        method: "DELETE", 
-        headers: getAuthHeader(),
-        credentials: "include" 
-      });
-      if (!res.ok) throw new Error("Failed to delete bank");
+      logger.debug('Banks', 'deleteBank', 'INPUT', id.toString());
+      try {
+        const url = buildUrl(api.banks.delete.path, { id });
+        const res = await fetch(url, { 
+          method: "DELETE", 
+          headers: getAuthHeader(),
+          credentials: "include" 
+        });
+        if (!res.ok) throw new Error("Failed to delete bank");
+        logger.debug('Banks', 'deleteBank', 'OUTPUT', `Deleted bank ${id}`);
+      } catch (error) {
+        logger.error('Banks', 'deleteBank', 'ERROR', String(error));
+        throw error;
+      }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.banks.list.path] }),
   });

@@ -27,11 +27,16 @@ export default function ProjectsPage() {
   const [filters, setFilters] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const bankId = params.get("bankId");
-    return { bankId: bankId ? Number(bankId) : undefined };
+    return { bankId: bankId || undefined };
   });
-  const { data, isLoading } = useProjects(filters.bankId);
+  const { data, isLoading } = useProjects({ bankId: filters.bankId });
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const { data: banksData } = useBanks();
+
+  const handleFilterChange = (bankId: string) => {
+    setFilters({ bankId: bankId === "all" ? undefined : bankId });
+  };
 
   return (
     <LayoutShell>
@@ -44,6 +49,34 @@ export default function ProjectsPage() {
           <Plus className="w-4 h-4 mr-2" />
           New Project
         </Button>
+      </div>
+
+      <div className="glass-card rounded-xl p-6 border border-border/50 shadow-sm mb-6">
+        <div className="flex flex-col sm:flex-row items-end gap-4">
+          <div className="space-y-2 w-full sm:w-64">
+            <Label className="text-xs">Filter by Bank</Label>
+            <Select onValueChange={handleFilterChange} value={filters.bankId || "all"}>
+              <SelectTrigger className="h-9">
+                <SelectValue placeholder="All Banks" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Banks</SelectItem>
+                {banksData?.data.map((bank) => (
+                  <SelectItem key={bank.bankId} value={bank.bankId.toString()}>
+                    {bank.bankName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button 
+            variant="outline" 
+            className="h-9"
+            onClick={() => setFilters({ bankId: undefined })}
+          >
+            Clear
+          </Button>
+        </div>
       </div>
 
       <div className="glass-card rounded-xl overflow-hidden border border-border/50 shadow-sm">
@@ -139,6 +172,9 @@ function ProjectDialog({ open, onOpenChange, initialData }: { open: boolean, onO
           toast({ title: "Project updated" });
           onOpenChange(false);
           form.reset();
+        },
+        onError: (err) => {
+          toast({ title: "Update Failed", description: err.message, variant: "destructive" });
         }
       });
     } else {
@@ -147,6 +183,9 @@ function ProjectDialog({ open, onOpenChange, initialData }: { open: boolean, onO
           toast({ title: "Project created" });
           onOpenChange(false);
           form.reset();
+        },
+        onError: (err) => {
+          toast({ title: "Creation Failed", description: err.message, variant: "destructive" });
         }
       });
     }
@@ -204,7 +243,7 @@ function ProjectDialog({ open, onOpenChange, initialData }: { open: boolean, onO
           </div>
 
           <div className="space-y-2">
-            <Label>PAF Code (Optional)</Label>
+            <Label>PAF Code</Label>
             <Input {...form.register("pafCode")} placeholder="e.g. PAF-2024-001" />
           </div>
 
@@ -233,7 +272,8 @@ function DeleteProjectButton({ id }: { id: number }) {
       onClick={() => {
         if (confirm("Are you sure? This will delete all tasks in this project.")) {
           mutate(id, {
-            onSuccess: () => toast({ title: "Project deleted" })
+            onSuccess: () => toast({ title: "Project deleted" }),
+            onError: (err) => toast({ title: "Delete Failed", description: err.message, variant: "destructive" })
           });
         }
       }}
