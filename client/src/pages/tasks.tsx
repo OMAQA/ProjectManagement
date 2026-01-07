@@ -182,23 +182,27 @@ export default function TasksPage() {
         <div className="pt-4 border-t border-border/50">
           <div className="space-y-2">
             <Label className="text-xs">Client Release Date</Label>
-            <div className="grid grid-cols-2 gap-4">
-              <Input 
-                type="date" 
-                className="h-9" 
-                placeholder="From"
-                value={filters.releaseStartDate || ""} 
-                onChange={(e) => handleFilterChange("releaseStartDate", e.target.value)}
-                data-testid="input-filter-release-start"
-              />
-              <Input 
-                type="date" 
-                className="h-9" 
-                placeholder="To"
-                value={filters.releaseEndDate || ""} 
-                onChange={(e) => handleFilterChange("releaseEndDate", e.target.value)}
-                data-testid="input-filter-release-end"
-              />
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground min-w-[30px]">From</span>
+                <Input 
+                  type="date" 
+                  className="h-9 w-[150px]" 
+                  value={filters.releaseStartDate || ""} 
+                  onChange={(e) => handleFilterChange("releaseStartDate", e.target.value)}
+                  data-testid="input-filter-release-start"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground min-w-[20px]">To</span>
+                <Input 
+                  type="date" 
+                  className="h-9 w-[150px]" 
+                  value={filters.releaseEndDate || ""} 
+                  onChange={(e) => handleFilterChange("releaseEndDate", e.target.value)}
+                  data-testid="input-filter-release-end"
+                />
+              </div>
             </div>
           </div>
         </div>
