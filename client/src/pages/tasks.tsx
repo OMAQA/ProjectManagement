@@ -181,7 +181,7 @@ export default function TasksPage() {
 
         <div className="pt-4 border-t border-border/50">
           <div className="space-y-2">
-            <Label className="text-xs">Client Release Date</Label>
+            <Label className="text-xs">Release Date</Label>
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground min-w-[30px]">From</span>
@@ -223,7 +223,7 @@ export default function TasksPage() {
                 <TableHead>Priority</TableHead>
                 <TableHead>Start Date</TableHead>
                 <TableHead>App Received</TableHead>
-                <TableHead>Client Release Date</TableHead>
+                <TableHead>Release Date</TableHead>
                 <TableHead>Comments</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -500,7 +500,7 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Client Release Date</Label>
+                <Label>Release Date</Label>
                 <Input type="date" {...form.register("releaseDate")} data-testid="input-client-release-date" />
               </div>
             </div>
