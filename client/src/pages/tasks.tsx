@@ -86,7 +86,15 @@ export default function TasksPage() {
               {data?.data.map((task) => (
                 <TableRow key={task.taskId} className="hover:bg-muted/30 transition-colors">
                   <TableCell className="font-medium max-w-[300px] truncate" title={task.taskDescription}>
-                    {task.taskDescription}
+                    <div className="flex items-center gap-2">
+                      {task.taskDescription}
+                      {task.commentCount > 0 && (
+                        <Badge variant="secondary" className="px-1 py-0 h-4 text-[10px] gap-1 bg-primary/5 text-primary border-primary/10">
+                          <MessageSquare className="w-2.5 h-2.5" />
+                          {task.commentCount}
+                        </Badge>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{task.projectName}</TableCell>
                   <TableCell>

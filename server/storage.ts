@@ -214,10 +214,12 @@ export class DatabaseStorage implements IStorage {
       createdAt: tasks.createdAt,
       projectName: projects.projectName,
       bankName: banks.bankName,
+      commentCount: count(taskComments.commentId),
     })
     .from(tasks)
     .leftJoin(projects, eq(tasks.projectId, projects.projId))
-    .leftJoin(banks, eq(projects.bankId, banks.bankId));
+    .leftJoin(banks, eq(projects.bankId, banks.bankId))
+    .leftJoin(taskComments, eq(tasks.taskId, taskComments.taskId));
 
     const conditions = [];
     if (filters.priority) conditions.push(eq(tasks.priority, filters.priority));
@@ -236,7 +238,11 @@ export class DatabaseStorage implements IStorage {
     }
 
     // @ts-ignore
-    const data = await baseQuery.limit(limit).offset(offset).orderBy(desc(tasks.createdAt));
+    const data = await baseQuery
+      .groupBy(tasks.taskId, projects.projId, banks.bankId)
+      .limit(limit)
+      .offset(offset)
+      .orderBy(desc(tasks.createdAt));
 
     // Total
     let countQuery = db.select({ count: count() }).from(tasks)
