@@ -6,9 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow
 } from "@/components/ui/table";
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Plus, Pencil, Trash2, Loader2, Building2 } from "lucide-react";
@@ -161,21 +159,48 @@ function BankDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
 function DeleteBankButton({ id }: { id: number }) {
   const { mutate, isPending } = useDeleteBank();
   const { toast } = useToast();
+  const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <Button 
-      variant="ghost" 
-      size="icon" 
-      disabled={isPending}
-      onClick={() => {
-        if (confirm("Are you sure? This will delete all projects and tasks associated with this bank.")) {
-          mutate(id, {
-            onSuccess: () => toast({ title: "Bank deleted" })
-          });
-        }
-      }}
-    >
-      <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive" />
-    </Button>
+    <>
+      <Button 
+        variant="ghost" 
+        size="icon" 
+        disabled={isPending}
+        onClick={() => setIsOpen(true)}
+      >
+        <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive" />
+      </Button>
+
+      <Dialog open={isOpen} onOpenChange={setIsOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Bank</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete this bank? This will permanently delete all projects and tasks associated with this bank. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-4">
+            <Button variant="outline" onClick={() => setIsOpen(false)}>Cancel</Button>
+            <Button 
+              variant="destructive" 
+              onClick={() => {
+                mutate(id, {
+                  onSuccess: () => {
+                    toast({ title: "Bank deleted successfully" });
+                    setIsOpen(false);
+                  },
+                  onError: (err) => toast({ title: "Delete Failed", description: err.message, variant: "destructive" })
+                });
+              }}
+              disabled={isPending}
+            >
+              {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Delete Bank
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

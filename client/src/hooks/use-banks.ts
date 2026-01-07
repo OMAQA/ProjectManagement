@@ -65,7 +65,11 @@ export function useCreateBank() {
         throw error;
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.banks.list.path] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.banks.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] });
+    },
   });
 }
 
@@ -91,7 +95,11 @@ export function useUpdateBank() {
         throw error;
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.banks.list.path] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.banks.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] });
+    },
   });
 }
 
@@ -114,6 +122,10 @@ export function useDeleteBank() {
         throw error;
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.banks.list.path] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.banks.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] });
+    },
   });
 }

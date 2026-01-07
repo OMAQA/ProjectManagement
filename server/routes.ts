@@ -210,12 +210,38 @@ export async function registerRoutes(
     }
   });
 
+  app.delete(api.projects.delete.path, authenticateToken, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const oldProject = await storage.getProject(id);
+      if (!oldProject) return res.status(404).json({ message: "Project not found" });
+      
+      await storage.deleteProject(id);
+      
+      // @ts-ignore
+      await logAudit('PROJECT', id, 'DELETE', JSON.stringify(oldProject), 'DELETED', req.user.email);
+      res.sendStatus(204);
+    } catch (e) {
+      console.error("Project Delete Error:", e);
+      res.status(400).json({ message: "Error deleting project" });
+    }
+  });
+
   app.delete(api.banks.delete.path, authenticateToken, async (req, res) => {
-    const id = Number(req.params.id);
-    await storage.deleteBank(id);
-    // @ts-ignore
-    await logAudit('BANK', id, 'DELETE', 'EXISTING', 'DELETED', req.user.email);
-    res.status(204).send();
+    try {
+      const id = Number(req.params.id);
+      const oldBank = await storage.getBank(id);
+      if (!oldBank) return res.status(404).json({ message: "Bank not found" });
+      
+      await storage.deleteBank(id);
+      
+      // @ts-ignore
+      await logAudit('BANK', id, 'DELETE', JSON.stringify(oldBank), 'DELETED', req.user.email);
+      res.sendStatus(204);
+    } catch (e) {
+      console.error("Bank Delete Error:", e);
+      res.status(400).json({ message: "Error deleting bank" });
+    }
   });
 
   // Projects
