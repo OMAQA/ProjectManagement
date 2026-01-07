@@ -1,0 +1,449 @@
+You are a genius senior full stack engineer. Generate a COMPLETE, WORKING, SELF HOSTED web application according to the following specifications. The output will be exported and run locally by a team of ~30 users.
+The app must be production ready, extendable, and replace Excel sheet–based tracking.
+If you cannot use the tech stack specified, feel free to use supported tech stack to develop. However, DO NOT DEVIATE FROM THE SPECIFICATION PROVIDED.
+Go through each specification line by line. After creating each page, ensure it matches with the specification mentioned below. Perform CRUD testing on each of the functionalities and fix any error encountered. Perform the development in phases but complete it such that each and every page and its functionality matches with the spec. Review the spec each time you create a functionality to ensure sync. 
+ARCHITECTURE
+Backend
+•	Language: Go
+•	Framework: Gin
+•	ORM: GORM
+•	Database: Microsoft SQL Server (MSSQL) – this is mandatory
+•	Configuration: via environment variables (no hard-coded secrets)
+•	API style: REST (JSON) only
+•	Security: JWT-based authentication
+•	CORS: enabled (frontend–backend)
+•	Error handling: centralized, consistent error response format
+•	Pagination support on list endpoints
+•	Clean folder structure (e.g., cmd/, internal/models, internal/handlers, internal/services, internal/middleware)
+Frontend
+•	React (Vite)
+•	Tailwind CSS
+•	Fetch API (no axios)
+•	React Router for navigation
+•	Clean, reusable components
+•	Minimal styling but professional and slightly futuristic
+•	All data must come from backend APIs (no mock data)
+Layout (IMPORTANT)
+•	Fixed Sidebar + Main Content layout.
+•	Dashboard is the HOME page after login.
+•	Sidebar menu (persistent across navigation, collapsible/expandable):
+•	Dashboard
+•	Banks
+•	Projects
+•	Tasks
+•	Import/Export
+•	Audit
+•	Settings
+•	Sign out
+
+DATA MODEL (MSSQL SCHEMA)
+Use exactly this schema (field names and types). The Go / GORM models must map 1:1 to these tables and columns.
+
+CREATE TABLE banks (
+    bank_id INT IDENTITY(1,1) PRIMARY KEY,
+    bank_name VARCHAR(100) NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL DEFAULT GETDATE()
+);
+
+CREATE TABLE projects (
+    proj_id INT IDENTITY(1,1) PRIMARY KEY,
+    bank_id INT NOT NULL,
+    project_name VARCHAR(200) NOT NULL,
+    paf_code VARCHAR(100) NULL,
+    project_type VARCHAR(20) NOT NULL DEFAULT 'PAF', -- 'PAF' or 'SUPPORT'
+    created_at DATETIME NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT fk_projects_bank FOREIGN KEY (bank_id)
+        REFERENCES banks(bank_id)
+        ON DELETE CASCADE
+);
+
+-- One PAF code per bank (PAF projects only)
+CREATE UNIQUE INDEX uq_projects_bank_paf
+    ON projects (bank_id, paf_code)
+    WHERE paf_code IS NOT NULL;
+
+-- One SUPPORT project per bank
+CREATE UNIQUE INDEX uq_projects_support
+    ON projects (bank_id)
+    WHERE project_type = 'SUPPORT';
+
+CREATE TABLE tasks (
+    task_id INT IDENTITY(1,1) PRIMARY KEY,
+    project_id INT NOT NULL,
+    task_description NVARCHAR(MAX) NOT NULL,
+    assigned_to VARCHAR(100),
+    app_received_date DATE,
+    start_date DATE,
+    due_date DATE,
+    release_date DATE,
+    priority VARCHAR(20),
+    task_status VARCHAR(30),
+    created_at DATETIME NOT NULL DEFAULT GETDATE(),
+    updated_at DATETIME NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT fk_tasks_project FOREIGN KEY (project_id)
+        REFERENCES projects(proj_id)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE task_comments (
+    comment_id INT IDENTITY(1,1) PRIMARY KEY,
+    task_id INT NOT NULL,
+    comment_text NVARCHAR(MAX) NOT NULL,
+    commented_by VARCHAR(100) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT fk_task_comments_task FOREIGN KEY (task_id)
+        REFERENCES tasks(task_id)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE audit_logs (
+    audit_id INT IDENTITY(1,1) PRIMARY KEY,
+    entity_type VARCHAR(50) NOT NULL,  -- 'BANK', 'PROJECT', or 'TASK'
+    entity_id INT NOT NULL,
+    field_name VARCHAR(100) NOT NULL,
+    old_value NVARCHAR(MAX),
+    new_value NVARCHAR(MAX),
+    changed_by VARCHAR(100),
+    changed_at DATETIME NOT NULL DEFAULT GETDATE()
+);
+
+CREATE TABLE users (
+    user_id INT IDENTITY(1,1) PRIMARY KEY,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    full_name VARCHAR(255) NOT NULL,
+    auth_source VARCHAR(20) NOT NULL CHECK (auth_source IN ('LOCAL', 'LDAP')),
+    password_hash VARCHAR(255) NULL,      -- NULL for LDAP users
+    is_active BIT NOT NULL DEFAULT 1,
+    created_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+    last_login_at DATETIME2 NULL
+);
+
+Entity Rules and Relationships
+•	Users
+•	No roles or permissions.
+•	All users have full access to the app.
+•	auth_source = 'LDAP': passwords are not stored and authentication is via LDAP.
+•	auth_source = 'LOCAL': passwords are hashed and stored in password_hash.
+•	Banks
+•	Each bank must be unique by bank_name.
+•	A bank can have many projects.
+•	Projects
+•	Each project belongs to exactly one bank.
+•	project_type is either PAF or SUPPORT.
+•	PAF projects:
+•	Must have a paf_code (non-null in practice).
+•	PAF code must be unique per bank (enforced by index).
+•	Support projects:
+•	Do NOT have a PAF code (paf_code NULL).
+•	Only one SUPPORT project is allowed per bank (enforced by index).
+•	Each project can have multiple tasks.
+•	Tasks
+•	Each task belongs to exactly one project.
+•	Tasks can span across months.
+•	release_date is used for weekly / monthly release tracking.
+•	A task is assigned to a user via assigned_to (this must correspond to a registered user’s email or name – clarify and implement consistently).
+•	Task Comments
+•	Each comment belongs to exactly one task.
+•	Multiple comments per task.
+•	Used by the UI comments modal on Tasks page.
+•	Audit Logs
+•	Every create/update/delete of banks, projects, or tasks must create audit entries.
+•	Log entity_type (BANK/PROJECT/TASK), entity_id, field_name, old_value, new_value, changed_by, changed_at.
+•	changed_by should be derived from the currently authenticated user.
+________________________________________
+AUTHENTICATION & AUTH MODES
+•	Authentication: JWT-based. Backend exposes login and signup endpoints.
+•	App configuration chooses auth mode via env (e.g., AUTH_MODE=LOCAL or AUTH_MODE=LDAP).
+Rules
+•	If AUTH_MODE=LDAP:
+•	Login credentials validated against LDAP server.
+•	No local signup.
+•	users.auth_source = 'LDAP', password_hash is NULL.
+•	If AUTH_MODE=LOCAL:
+•	Login validation is performed against local DB using email + hashed password.
+•	A signup option is available on the login page. Signup creates a new user record with auth_source = 'LOCAL' and password_hash set.
+•	On successful login, issue a JWT, store on frontend, and redirect to Dashboard.
+________________________________________
+API REQUIREMENTS
+Implement full CRUD and necessary list endpoints with pagination and filters.
+General
+•	RESTful JSON APIs under /api.
+•	Use consistent JSON error responses (e.g., { "error": "message", "details": ... }).
+•	Protect all non-auth endpoints with JWT middleware.
+•	Include pagination query params: page, limit.
+•	Include filtering query params where required.
+Auth
+•	POST /api/auth/login
+•	Input: { email, password }.
+•	Behavior depends on AUTH_MODE (LOCAL vs LDAP).
+•	Output: { token, user }.
+•	POST /api/auth/signup (LOCAL only)
+•	Input: { email, full_name, password }.
+•	Create user with auth_source = 'LOCAL'.
+•	GET /api/auth/me
+•	Returns current user info from JWT.
+•	GET /api/auth/config
+•	Returns { auth_mode: 'LOCAL' | 'LDAP' }.
+Users
+•	GET /api/users
+•	Returns list of active users for dropdowns on Tasks page.
+Banks
+•	GET /api/banks?page=&limit=
+•	Returns list of banks with:
+•	bank_id, bank_name, created_at
+•	projects_count (number of projects per bank)
+•	tasks_count (number of tasks across all projects for that bank)
+•	POST /api/banks
+•	Create bank.
+•	GET /api/banks/:bank_id
+•	PUT /api/banks/:bank_id
+•	DELETE /api/banks/:bank_id
+•	Deleting a bank cascades to projects → tasks → comments.
+Projects
+•	GET /api/projects?page=&limit=&bank_id=
+•	Returns projects, including:
+•	proj_id, bank_id, bank_name, project_name, paf_code, project_type, created_at
+•	tasks_count per project
+•	POST /api/projects
+•	Enforce:
+•	PAF projects must have paf_code.
+•	PAF code unique per bank.
+•	Only one SUPPORT project per bank.
+•	GET /api/projects/:proj_id
+•	PUT /api/projects/:proj_id
+•	DELETE /api/projects/:proj_id
+Tasks
+•	GET /api/tasks?page=&limit=&priority=&status=&project_id=&bank_id=&assigned_to=&start_date=&end_date=&due_date=&release_date=
+•	Filters:
+•	priority (Low, Medium, High, Critical)
+•	status (Open, In Progress, On Hold, Completed)
+•	project by name or id
+•	bank by name or id
+•	assigned_to
+•	app_received_date, start_date, due_date, release_date ranges
+•	POST /api/tasks
+•	Input includes project_id, task_description, assigned_to, all relevant dates, priority, task_status.
+•	assigned_to must match an existing user (by email or id; define clearly and implement consistently).
+•	GET /api/tasks/:task_id
+•	PUT /api/tasks/:task_id
+•	DELETE /api/tasks/:task_id
+Task Comments
+•	GET /api/tasks/:task_id/comments
+•	Returns all comments for a task.
+•	POST /api/tasks/:task_id/comments
+•	Add new comment (comment_text); commented_by comes from current user.
+Dashboard
+•	GET /api/dashboard/stats
+•	Returns aggregated data:
+•	Releases this week (count of tasks with release_date in current week)
+•	Tasks by person assigned_to (counts per user)
+•	Tasks by status
+•	Tasks by priority
+Audit Logs
+•	GET /api/audit?page=&limit=&entity_type=&entity_id=
+•	Returns audit logs with pagination and optional filters by entity type and id.
+•	Automatically create audit entries for create/update/delete on Banks, Projects, and Tasks.
+Import / Export (Excel)
+•	POST /api/import/excel (multipart/form-data, .xlsx)
+•	Reads an Excel sheet with the exact columns:
+•	S.NO
+•	Bank
+•	Project Name
+•	PAF Code
+•	Task Description
+•	Assigned To
+•	App Received Date
+•	Start Date
+•	Due Date
+•	Release Date
+•	Priority
+•	Task Status
+•	Behavior:
+•	If bank does not exist, create it.
+•	If project does not exist under that bank, create it (respecting PAF/support rules).
+•	Create or update tasks according to sensible keys (e.g., bank + project + description).
+•	Log changes into audit_logs.
+•	GET /api/export/excel
+•	Exports all data (or filtered subset) into an Excel file with the same columns as above.
+________________________________________
+FRONTEND REQUIREMENTS (React + Vite + Tailwind)
+General
+•	Use React Router for pages:
+•	/login
+•	/ (Dashboard)
+•	/banks
+•	/projects
+•	/tasks
+•	/import-export
+•	/audit
+•	/settings
+•	Fixed Sidebar (collapsible):
+•	Dashboard
+•	Banks
+•	Projects
+•	Tasks
+•	Import/Export
+•	Audit
+•	Settings
+•	Sign out
+•	Sidebar persists across pages; can be collapsed/expanded.
+•	Use context or a simple state/store for:
+•	Auth (JWT, current user)
+•	Theme (light/dark, primary/secondary colors)
+•	Sidebar collapsed/expanded state
+•	On logout/sign out, clear auth token and redirect to /login.
+________________________________________
+PAGE-BY-PAGE FUNCTIONALITY
+1. Login Page (/login)
+•	Determine auth mode from backend /api/auth/config.
+•	If LOCAL:
+•	Show login form (email, password) and a Sign Up option.
+•	Sign Up opens a modal or dedicated page to create a LOCAL user.
+•	If LDAP:
+•	Show login form only; validate via LDAP (backend).
+•	On successful login:
+•	Store JWT in localStorage.
+•	Redirect to Dashboard (/).
+2. Dashboard Page (/, HOME)
+•	This is the first page shown after login.
+•	Must display charts:
+•	Pie chart: Releases this week (based on release_date).
+•	Pie chart: Tasks by person (assigned_to).
+•	Pie chart: Tasks by status.
+•	Pie chart: Task count by priority.
+•	Use a chart library (like Recharts) and data from /api/dashboard/stats.
+3. Banks Page (/banks)
+•	Table view listing all banks. Columns:
+•	Bank Name
+•	Number of Projects (per bank)
+•	Number of Tasks (per bank)
+•	Actions (Edit/Delete)
+•	UI must be clean, readable, professional.
+•	CRUD:
+•	Add bank (modal).
+•	Edit bank (modal).
+•	Delete bank (with confirmation).
+•	Navigation behavior:
+•	When a bank name is clicked:
+•	Redirect to a view that shows all projects under that bank (could be /projects?bank_id=... or a dedicated page).
+•	When a project name is clicked in that context:
+•	Redirect to a view that shows all tasks under that project (e.g., /tasks?project_id=...).
+4. Projects Page (/projects)
+•	Table view of all projects. Columns:
+•	Bank Name
+•	Project Name
+•	Project Type (PAF/SUPPORT)
+•	PAF Code
+•	Number of Tasks
+•	Actions (Edit/Delete)
+•	UI must be clean, readable, professional.
+•	CRUD:
+•	Add project (modal).
+•	Edit project (modal).
+•	Delete project.
+•	Filters:
+•	Filter projects by bank (dropdown).
+•	Navigation:
+•	Clicking on project name should redirect to /tasks?project_id=... that displays all tasks for that project.
+5. Tasks Page (/tasks)
+•	Search Filters:
+•	By priority
+•	By general date (e.g., created or start date)
+•	By project name
+•	By assigned to
+•	By release date
+•	By due date
+•	By status
+•	By bank name
+•	Ability to add new tasks:
+•	Task creation modal.
+•	assigned_to must be chosen from a dropdown of registered users fetched from backend.
+•	Table view with columns:
+•	Project Name
+•	Task Description
+•	Assigned To
+•	Priority (colored badge: Low, Medium, High, Critical)
+•	Status (badge: In Progress, On Hold, Completed, Open)
+•	Due Date
+•	Release Date
+•	Comments
+•	Actions (Edit / Delete)
+•	Comments column:
+•	Each row has a “Comments” button.
+•	Clicking opens a modal showing existing comments for that task and allows adding new comments.
+•	Comments use the task_comments table and include who commented and when.
+6. Import/Export Page (/import-export)
+•	Import:
+•	Upload an Excel file in the specified format.
+•	On upload, call backend /api/import/excel.
+•	Export:
+•	Button to export all data into Excel via /api/export/excel.
+•	Export format must match the same column structure used for import:
+Columns (in order):
+•	S.NO
+•	Bank
+•	Project Name
+•	PAF Code
+•	Task Description
+•	Assigned To
+•	App Received Date
+•	Start Date
+•	Due Date
+•	Release Date
+•	Priority
+•	Task Status
+7. Audit Page (/audit)
+•	Must display a table of audit logs.
+•	Each row shows:
+•	Entity type (BANK, PROJECT, TASK)
+•	Entity ID
+•	Field name
+•	Old value
+•	New value
+•	Changed by
+•	Changed at
+•	Add pagination and basic filters (e.g., entity type).
+8. Settings Page (/settings)
+•	Purpose: Change theme settings of the web app.
+•	Controls:
+•	Primary color picker (store in localStorage and apply via CSS vars / Tailwind config).
+•	Secondary color picker.
+•	Dark mode / Light mode toggle.
+•	Changes should be reflected immediately in the UI.
+9. Sign Out (Sidebar menu item)
+•	When clicked:
+•	Show confirmation modal: “Are you sure you want to sign out?”.
+•	On confirm:
+•	Clear JWT / auth state.
+•	Redirect to /login.
+________________________________________
+DEV & DEPLOYMENT
+•	Provide:
+•	Dockerfile for backend
+•	Dockerfile for frontend
+•	docker-compose.yml that runs:
+•	Backend
+•	Frontend
+•	MSSQL Server
+•	Also provide:
+•	.env.example with all required environment variables (DB connection, JWT secret, LDAP settings, etc.)
+•	README.md with:
+•	Prerequisites
+•	How to configure environment variables
+•	How to run with docker-compose up --build
+•	Any initial setup steps (e.g., migrations if required beyond AutoMigrate)
+•	No hardcoded secrets; everything configurable via environment variables.
+________________________________________
+OUTPUT RULES (CRITICAL)
+•	Output FULL project structure.
+•	Output ALL files with filenames and paths.
+•	CODE ONLY (no narrative in between code blocks, except inline comments in files).
+•	Provide complete documentation in README.md (prereqs, setup, run, basic usage).
+•	The project must be ready to run with docker-compose up --build.
+•	Before final output, internally test at least one full CRUD operation for Banks, Projects, Tasks, plus Import/Export, Audit logging, and LDAP/LOCAL login mode behaviors; fix any discovered errors.
+________________________________________
+2) “Spec Document” Version (for your own reference)
+You can store this as SPEC.md or similar in your repo. It is essentially the same content, but already structured above; you can copy the prompt body verbatim as your internal specification document.
+If you want a separate “pure document” version, use everything from:
+•	### ARCHITECTURE down to the end of ### OUTPUT RULES (CRITICAL)
+and save it as SPEC.md in your project root.
