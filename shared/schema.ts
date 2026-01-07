@@ -76,8 +76,8 @@ export const taskComments = pgTable("task_comments", {
 export const projectAttachments = pgTable("project_attachments", {
   attachmentId: serial("attachment_id").primaryKey(),
   projectId: integer("project_id").notNull().references(() => projects.projId, { onDelete: 'cascade' }),
-  fileName: varchar("file_name", { length: 255 }).notNull(),
-  fileType: varchar("file_type", { length: 50 }).notNull(),
+  fileName: varchar("file_name", { length: 500 }).notNull(),
+  fileType: varchar("file_type", { length: 255 }).notNull(),
   fileSize: integer("file_size").notNull(),
   storagePath: varchar("storage_path", { length: 500 }).notNull(),
   uploadedBy: varchar("uploaded_by", { length: 100 }).notNull(),
