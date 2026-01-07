@@ -510,12 +510,12 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
                       className="flex items-start justify-between p-2.5 rounded-md bg-muted/30 hover:bg-muted/50 border border-transparent hover:border-border/50 transition-all gap-3 group"
                       data-testid={`attachment-${attachment.attachmentId}`}
                     >
-                      <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                      <div className="flex items-start gap-2.5 flex-1 min-w-0 overflow-hidden">
                         <div className="mt-0.5 p-1.5 rounded bg-background border border-border/50 text-muted-foreground group-hover:text-primary transition-colors flex-none">
                           {getFileIcon(attachment.fileType)}
                         </div>
-                        <div className="flex-1 min-w-0 py-0.5">
-                          <p className="text-sm font-medium break-words leading-snug overflow-hidden">
+                        <div className="flex-1 min-w-0 py-0.5 overflow-hidden">
+                          <p className="text-sm font-medium break-all leading-snug">
                             {attachment.fileName}
                           </p>
                           <p className="text-[11px] text-muted-foreground mt-0.5 font-medium opacity-80">
@@ -523,7 +523,7 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 flex-none self-center">
+                      <div className="flex items-center gap-1 flex-none self-center pl-2">
                         <Button 
                           variant="ghost" 
                           size="icon" 
