@@ -1,8 +1,9 @@
 
 import { 
-  users, banks, projects, tasks, taskComments, auditLogs,
+  users, banks, projects, tasks, taskComments, auditLogs, projectAttachments,
   type User, type InsertUser, type InsertBank, type InsertProject, type InsertTask, type InsertTaskComment, type InsertAuditLog,
-  type Bank, type Project, type Task, type TaskComment, type AuditLog, type BankWithCounts, type ProjectWithCounts
+  type Bank, type Project, type Task, type TaskComment, type AuditLog, type BankWithCounts, type ProjectWithCounts,
+  type ProjectAttachment, type InsertProjectAttachment
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, count, and, sql, ilike, gte, lte } from "drizzle-orm";
@@ -46,6 +47,12 @@ export interface IStorage {
   // Audit
   getAuditLogs(page: number, limit: number, filters?: any): Promise<{ data: AuditLog[]; total: number }>;
   createAuditLog(log: InsertAuditLog): Promise<AuditLog>;
+
+  // Attachments
+  getAttachments(projectId: number): Promise<ProjectAttachment[]>;
+  createAttachment(attachment: InsertProjectAttachment): Promise<ProjectAttachment>;
+  getAttachment(id: number): Promise<ProjectAttachment | undefined>;
+  deleteAttachment(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -371,6 +378,25 @@ export class DatabaseStorage implements IStorage {
   async createAuditLog(log: InsertAuditLog): Promise<AuditLog> {
     const [newLog] = await db.insert(auditLogs).values(log).returning();
     return newLog;
+  }
+
+  // Attachments
+  async getAttachments(projectId: number): Promise<ProjectAttachment[]> {
+    return db.select().from(projectAttachments).where(eq(projectAttachments.projectId, projectId)).orderBy(desc(projectAttachments.uploadedAt));
+  }
+
+  async createAttachment(attachment: InsertProjectAttachment): Promise<ProjectAttachment> {
+    const [newAttachment] = await db.insert(projectAttachments).values(attachment).returning();
+    return newAttachment;
+  }
+
+  async getAttachment(id: number): Promise<ProjectAttachment | undefined> {
+    const [attachment] = await db.select().from(projectAttachments).where(eq(projectAttachments.attachmentId, id));
+    return attachment;
+  }
+
+  async deleteAttachment(id: number): Promise<void> {
+    await db.delete(projectAttachments).where(eq(projectAttachments.attachmentId, id));
   }
 }
 

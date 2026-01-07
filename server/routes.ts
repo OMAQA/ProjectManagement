@@ -8,9 +8,53 @@ import jwt from "jsonwebtoken";
 import { insertUserSchema, insertAuditLogSchema } from "@shared/schema";
 import { scrypt, randomBytes, timingSafeEqual } from "crypto";
 import { promisify } from "util";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
 
 const scryptAsync = promisify(scrypt);
 const JWT_SECRET = process.env.JWT_SECRET || "super_secret_jwt_key_123";
+
+// File upload configuration
+const ALLOWED_FILE_TYPES = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp'
+];
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+
+const uploadDir = path.join(process.cwd(), 'uploads');
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+
+const multerStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, uploadDir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    cb(null, uniqueSuffix + '-' + file.originalname);
+  }
+});
+
+const upload = multer({
+  storage: multerStorage,
+  limits: { fileSize: MAX_FILE_SIZE },
+  fileFilter: (req, file, cb) => {
+    if (ALLOWED_FILE_TYPES.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Invalid file type. Allowed: PDF, Word, Excel, PNG, JPG, JPEG, WEBP'));
+    }
+  }
+});
 
 // Helper for Hashing
 async function hashPassword(password: string) {
@@ -352,6 +396,100 @@ export async function registerRoutes(
     const limit = Number(req.query.limit) || 20;
     const result = await storage.getAuditLogs(page, limit, req.query);
     res.json({ ...result, page, limit });
+  });
+
+  // ==========================================
+  // ATTACHMENTS
+  // ==========================================
+  
+  // List attachments for a project
+  app.get("/api/projects/:projectId/attachments", authenticateToken, async (req, res) => {
+    const projectId = Number(req.params.projectId);
+    const project = await storage.getProject(projectId);
+    if (!project) return res.status(404).json({ message: "Project not found" });
+    
+    const attachments = await storage.getAttachments(projectId);
+    res.json(attachments);
+  });
+
+  // Upload attachments to a project
+  app.post("/api/projects/:projectId/attachments", authenticateToken, upload.array('files', 10), async (req, res) => {
+    try {
+      const projectId = Number(req.params.projectId);
+      const project = await storage.getProject(projectId);
+      if (!project) return res.status(404).json({ message: "Project not found" });
+      
+      const files = req.files as Express.Multer.File[];
+      if (!files || files.length === 0) {
+        return res.status(400).json({ message: "No files uploaded" });
+      }
+
+      // @ts-ignore
+      const user = req.user;
+      const uploadedAttachments = [];
+
+      for (const file of files) {
+        const attachment = await storage.createAttachment({
+          projectId,
+          fileName: file.originalname,
+          fileType: file.mimetype,
+          fileSize: file.size,
+          storagePath: file.path,
+          uploadedBy: user.email || user.name || 'Unknown'
+        });
+        uploadedAttachments.push(attachment);
+        
+        await logAudit('ATTACHMENT', attachment.attachmentId, 'UPLOAD', null, file.originalname, user.email);
+      }
+
+      res.status(201).json(uploadedAttachments);
+    } catch (e: any) {
+      if (e.message.includes('Invalid file type')) {
+        return res.status(400).json({ message: e.message });
+      }
+      res.status(400).json({ message: "Error uploading files" });
+    }
+  });
+
+  // Download attachment
+  app.get("/api/attachments/:id/download", authenticateToken, async (req, res) => {
+    const id = Number(req.params.id);
+    const attachment = await storage.getAttachment(id);
+    if (!attachment) return res.status(404).json({ message: "Attachment not found" });
+    
+    res.download(attachment.storagePath, attachment.fileName);
+  });
+
+  // Delete attachment
+  app.delete("/api/attachments/:id", authenticateToken, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const attachment = await storage.getAttachment(id);
+      if (!attachment) return res.status(404).json({ message: "Attachment not found" });
+      
+      // Delete file from disk
+      if (fs.existsSync(attachment.storagePath)) {
+        fs.unlinkSync(attachment.storagePath);
+      }
+      
+      await storage.deleteAttachment(id);
+      
+      // @ts-ignore
+      await logAudit('ATTACHMENT', id, 'DELETE', attachment.fileName, 'DELETED', req.user.email);
+      res.sendStatus(204);
+    } catch (e) {
+      res.status(400).json({ message: "Error deleting attachment" });
+    }
+  });
+
+  // Serve uploaded files
+  app.use('/uploads', authenticateToken, (req, res, next) => {
+    const filePath = path.join(uploadDir, req.path);
+    if (fs.existsSync(filePath)) {
+      res.sendFile(filePath);
+    } else {
+      res.status(404).json({ message: "File not found" });
+    }
   });
 
   // Seed Data function

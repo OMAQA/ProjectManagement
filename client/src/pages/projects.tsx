@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Link } from "wouter";
 import { useProjects, useCreateProject, useUpdateProject, useDeleteProject } from "@/hooks/use-projects";
 import { useBanks } from "@/hooks/use-banks";
+import { useAttachments, useUploadAttachments, useDeleteAttachment } from "@/hooks/use-attachments";
 import { LayoutShell } from "@/components/layout-shell";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -9,12 +10,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Pencil, Trash2, Loader2, Briefcase } from "lucide-react";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Plus, Pencil, Trash2, Loader2, Briefcase, Paperclip, Download, FileText, Image, FileSpreadsheet, Upload, X, AlertCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { type Project } from "@shared/schema";
+import { type Project, type ProjectAttachment } from "@shared/schema";
+import { format } from "date-fns";
 
 const projectSchema = z.object({
   projectName: z.string().min(1, "Project name is required"),
@@ -32,6 +35,7 @@ export default function ProjectsPage() {
   const { data, isLoading } = useProjects({ bankId: filters.bankId });
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [attachmentsProjectId, setAttachmentsProjectId] = useState<number | null>(null);
   const { data: banksData } = useBanks();
 
   const handleFilterChange = (bankId: string) => {
@@ -91,6 +95,7 @@ export default function ProjectsPage() {
                 <TableHead>Type</TableHead>
                 <TableHead>PAF Code</TableHead>
                 <TableHead className="text-center">Tasks</TableHead>
+                <TableHead className="text-center">Attachments</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -117,6 +122,18 @@ export default function ProjectsPage() {
                   <TableCell className="text-center">
                     <span className="px-2 py-1 rounded-md bg-secondary text-xs font-semibold">{project.tasksCount}</span>
                   </TableCell>
+                  <TableCell className="text-center">
+                    <Button 
+                      variant="ghost" 
+                      size="sm" 
+                      className="px-2 py-0 h-7 gap-1.5 hover:bg-primary/5 text-primary"
+                      onClick={() => setAttachmentsProjectId(project.projId)}
+                      data-testid={`button-attachments-${project.projId}`}
+                    >
+                      <Paperclip className="w-3.5 h-3.5" />
+                      View
+                    </Button>
+                  </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-2">
                       <Button variant="ghost" size="icon" onClick={() => { setEditingProject(project); setIsDialogOpen(true); }}>
@@ -129,7 +146,7 @@ export default function ProjectsPage() {
               ))}
               {data?.data.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
+                  <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
                     No projects found. Create one to get started.
                   </TableCell>
                 </TableRow>
@@ -143,6 +160,11 @@ export default function ProjectsPage() {
         open={isDialogOpen} 
         onOpenChange={setIsDialogOpen} 
         initialData={editingProject} 
+      />
+
+      <AttachmentsModal
+        projectId={attachmentsProjectId}
+        onClose={() => setAttachmentsProjectId(null)}
       />
     </LayoutShell>
   );
@@ -306,5 +328,184 @@ function DeleteProjectButton({ id }: { id: number }) {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+const ALLOWED_EXTENSIONS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'webp'];
+const MAX_FILE_SIZE_MB = 10;
+
+function AttachmentsModal({ projectId, onClose }: { projectId: number | null; onClose: () => void }) {
+  const { toast } = useToast();
+  const { data: attachments, isLoading } = useAttachments(projectId);
+  const uploadMutation = useUploadAttachments();
+  const deleteMutation = useDeleteAttachment();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  const getFileIcon = (fileType: string) => {
+    if (fileType.includes('image')) return <Image className="w-4 h-4" />;
+    if (fileType.includes('spreadsheet') || fileType.includes('excel')) return <FileSpreadsheet className="w-4 h-4" />;
+    return <FileText className="w-4 h-4" />;
+  };
+
+  const formatFileSize = (bytes: number) => {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  };
+
+  const validateFiles = (files: File[]): string | null => {
+    for (const file of files) {
+      const ext = file.name.split('.').pop()?.toLowerCase();
+      if (!ext || !ALLOWED_EXTENSIONS.includes(ext)) {
+        return `Invalid file type: ${file.name}. Allowed: PDF, Word, Excel, PNG, JPG, JPEG, WEBP`;
+      }
+      if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
+        return `File too large: ${file.name}. Maximum size: ${MAX_FILE_SIZE_MB}MB`;
+      }
+    }
+    return null;
+  };
+
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0 || !projectId) return;
+
+    setValidationError(null);
+    const error = validateFiles(files);
+    if (error) {
+      setValidationError(error);
+      return;
+    }
+
+    uploadMutation.mutate({ projectId, files }, {
+      onSuccess: () => {
+        toast({ title: "Files uploaded successfully" });
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      },
+      onError: (err) => {
+        toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+      }
+    });
+  };
+
+  const handleDelete = (attachmentId: number) => {
+    if (!projectId) return;
+    deleteMutation.mutate({ id: attachmentId, projectId }, {
+      onSuccess: () => {
+        toast({ title: "Attachment deleted" });
+      },
+      onError: (err) => {
+        toast({ title: "Delete failed", description: err.message, variant: "destructive" });
+      }
+    });
+  };
+
+  const handleDownload = (attachmentId: number, fileName: string) => {
+    const token = localStorage.getItem("token");
+    const link = document.createElement('a');
+    link.href = `/api/attachments/${attachmentId}/download`;
+    link.download = fileName;
+    link.click();
+  };
+
+  return (
+    <Dialog open={!!projectId} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Project Attachments</DialogTitle>
+          <DialogDescription>
+            Upload and manage files for this project.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 pt-4">
+          <div className="flex flex-col gap-2">
+            <Label>Upload Files</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
+                onChange={handleFileSelect}
+                className="flex-1"
+                data-testid="input-file-upload"
+              />
+              {uploadMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Allowed: PDF, Word, Excel, PNG, JPG, JPEG, WEBP. Max 10MB per file.
+            </p>
+            {validationError && (
+              <div className="flex items-center gap-2 text-sm text-destructive">
+                <AlertCircle className="w-4 h-4" />
+                {validationError}
+              </div>
+            )}
+          </div>
+
+          <div className="border-t pt-4">
+            <Label className="mb-2 block">Existing Attachments</Label>
+            {isLoading ? (
+              <div className="flex justify-center py-4">
+                <Loader2 className="animate-spin text-primary" />
+              </div>
+            ) : attachments && attachments.length > 0 ? (
+              <ScrollArea className="h-[200px]">
+                <div className="space-y-2">
+                  {attachments.map((attachment) => (
+                    <div 
+                      key={attachment.attachmentId} 
+                      className="flex items-center justify-between p-2 rounded-md bg-muted/50 hover:bg-muted transition-colors"
+                      data-testid={`attachment-${attachment.attachmentId}`}
+                    >
+                      <div className="flex items-center gap-2 flex-1 min-w-0">
+                        {getFileIcon(attachment.fileType)}
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium truncate">{attachment.fileName}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {formatFileSize(attachment.fileSize)} - {format(new Date(attachment.uploadedAt), 'MMM d, yyyy')}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Button 
+                          variant="ghost" 
+                          size="icon" 
+                          className="h-7 w-7"
+                          onClick={() => handleDownload(attachment.attachmentId, attachment.fileName)}
+                          data-testid={`button-download-${attachment.attachmentId}`}
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </Button>
+                        <Button 
+                          variant="ghost" 
+                          size="icon" 
+                          className="h-7 w-7 text-destructive hover:text-destructive"
+                          onClick={() => handleDelete(attachment.attachmentId)}
+                          disabled={deleteMutation.isPending}
+                          data-testid={`button-delete-${attachment.attachmentId}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </ScrollArea>
+            ) : (
+              <p className="text-sm text-muted-foreground text-center py-4">
+                No attachments yet. Upload files above.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <DialogFooter className="mt-4">
+          <Button variant="outline" onClick={onClose}>Close</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
