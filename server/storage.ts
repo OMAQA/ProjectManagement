@@ -1,38 +1,354 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
 
-// modify the interface with any CRUD methods
-// you might need
+import { 
+  users, banks, projects, tasks, taskComments, auditLogs,
+  type User, type InsertUser, type InsertBank, type InsertProject, type InsertTask, type InsertTaskComment, type InsertAuditLog,
+  type Bank, type Project, type Task, type TaskComment, type AuditLog, type BankWithCounts, type ProjectWithCounts
+} from "@shared/schema";
+import { db } from "./db";
+import { eq, desc, count, and, sql, ilike, gte, lte } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
+  // Users
+  getUser(id: number): Promise<User | undefined>;
+  getUserByEmail(email: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  getUsers(): Promise<User[]>;
+
+  // Banks
+  getBanks(page: number, limit: number): Promise<{ data: BankWithCounts[]; total: number }>;
+  getBank(id: number): Promise<Bank | undefined>;
+  createBank(bank: InsertBank): Promise<Bank>;
+  updateBank(id: number, bank: Partial<InsertBank>): Promise<Bank | undefined>;
+  deleteBank(id: number): Promise<void>;
+
+  // Projects
+  getProjects(page: number, limit: number, bankId?: number): Promise<{ data: ProjectWithCounts[]; total: number }>;
+  getProject(id: number): Promise<Project | undefined>;
+  createProject(project: InsertProject): Promise<Project>;
+  updateProject(id: number, project: Partial<InsertProject>): Promise<Project | undefined>;
+  deleteProject(id: number): Promise<void>;
+
+  // Tasks
+  getTasks(filters: any, page: number, limit: number): Promise<{ data: any[]; total: number }>;
+  getTask(id: number): Promise<Task | undefined>;
+  createTask(task: InsertTask): Promise<Task>;
+  updateTask(id: number, task: Partial<InsertTask>): Promise<Task | undefined>;
+  deleteTask(id: number): Promise<void>;
+
+  // Comments
+  getComments(taskId: number): Promise<TaskComment[]>;
+  createComment(comment: InsertTaskComment): Promise<TaskComment>;
+
+  // Dashboard
+  getDashboardStats(): Promise<any>;
+
+  // Audit
+  getAuditLogs(page: number, limit: number, filters?: any): Promise<{ data: AuditLog[]; total: number }>;
+  createAuditLog(log: InsertAuditLog): Promise<AuditLog>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
-  }
-
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
-  }
-
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
-  }
-
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
+export class DatabaseStorage implements IStorage {
+  // Users
+  async getUser(id: number): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.userId, id));
     return user;
   }
+
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.email, email));
+    return user;
+  }
+
+  async createUser(user: InsertUser): Promise<User> {
+    const [newUser] = await db.insert(users).values(user).returning();
+    return newUser;
+  }
+
+  async getUsers(): Promise<User[]> {
+    return db.select().from(users).where(eq(users.isActive, true));
+  }
+
+  // Banks
+  async getBanks(page: number, limit: number): Promise<{ data: BankWithCounts[]; total: number }> {
+    const offset = (page - 1) * limit;
+
+    // We need to join to get counts. This is complex in Drizzle with strict types, so using a raw query or separate queries is often easier.
+    // For simplicity/speed in prototype, we can fetch all banks and counts separately or use sql helpers.
+    // Efficient way:
+    const data = await db.select({
+      bankId: banks.bankId,
+      bankName: banks.bankName,
+      createdAt: banks.createdAt,
+      projectsCount: count(projects.projId),
+      // tasksCount is harder with single group by. Let's do projects count here.
+    })
+    .from(banks)
+    .leftJoin(projects, eq(banks.bankId, projects.bankId))
+    .groupBy(banks.bankId)
+    .limit(limit)
+    .offset(offset);
+
+    // Get total
+    const [totalRes] = await db.select({ count: count() }).from(banks);
+
+    // To get exact spec requirement (tasks count per bank), we might need a subquery or separate aggregation.
+    // For now, let's map and do a quick secondary query or keep it simple.
+    // Let's iterate and fill tasks count.
+    const enrichedData: BankWithCounts[] = [];
+    for (const b of data) {
+       const [tCount] = await db.select({ count: count() })
+         .from(tasks)
+         .innerJoin(projects, eq(tasks.projectId, projects.projId))
+         .where(eq(projects.bankId, b.bankId));
+       
+       enrichedData.push({
+         ...b,
+         projectsCount: Number(b.projectsCount),
+         tasksCount: Number(tCount.count)
+       });
+    }
+
+    return { data: enrichedData, total: Number(totalRes.count) };
+  }
+
+  async getBank(id: number): Promise<Bank | undefined> {
+    const [bank] = await db.select().from(banks).where(eq(banks.bankId, id));
+    return bank;
+  }
+
+  async createBank(bank: InsertBank): Promise<Bank> {
+    const [newBank] = await db.insert(banks).values(bank).returning();
+    return newBank;
+  }
+
+  async updateBank(id: number, bank: Partial<InsertBank>): Promise<Bank | undefined> {
+    const [updated] = await db.update(banks).set(bank).where(eq(banks.bankId, id)).returning();
+    return updated;
+  }
+
+  async deleteBank(id: number): Promise<void> {
+    await db.delete(banks).where(eq(banks.bankId, id));
+  }
+
+  // Projects
+  async getProjects(page: number, limit: number, bankId?: number): Promise<{ data: ProjectWithCounts[]; total: number }> {
+    const offset = (page - 1) * limit;
+    
+    let query = db.select({
+      projId: projects.projId,
+      bankId: projects.bankId,
+      projectName: projects.projectName,
+      pafCode: projects.pafCode,
+      projectType: projects.projectType,
+      createdAt: projects.createdAt,
+      bankName: banks.bankName,
+    })
+    .from(projects)
+    .leftJoin(banks, eq(projects.bankId, banks.bankId));
+
+    if (bankId) {
+      // @ts-ignore - dynamic query construction
+      query.where(eq(projects.bankId, bankId));
+    }
+
+    // @ts-ignore
+    const data = await query.limit(limit).offset(offset);
+
+    // Total
+    let countQuery = db.select({ count: count() }).from(projects);
+    if (bankId) {
+      // @ts-ignore
+      countQuery.where(eq(projects.bankId, bankId));
+    }
+    const [totalRes] = await countQuery;
+
+    // Add tasks count
+    const enriched: ProjectWithCounts[] = [];
+    for (const p of data) {
+      const [tCount] = await db.select({ count: count() }).from(tasks).where(eq(tasks.projectId, p.projId));
+      enriched.push({
+        ...p,
+        // @ts-ignore
+        bankName: p.bankName, 
+        tasksCount: Number(tCount.count)
+      });
+    }
+
+    return { data: enriched, total: Number(totalRes.count) };
+  }
+
+  async getProject(id: number): Promise<Project | undefined> {
+    const [project] = await db.select().from(projects).where(eq(projects.projId, id));
+    return project;
+  }
+
+  async createProject(project: InsertProject): Promise<Project> {
+    const [newProj] = await db.insert(projects).values(project).returning();
+    return newProj;
+  }
+
+  async updateProject(id: number, project: Partial<InsertProject>): Promise<Project | undefined> {
+    const [updated] = await db.update(projects).set(project).where(eq(projects.projId, id)).returning();
+    return updated;
+  }
+
+  async deleteProject(id: number): Promise<void> {
+    await db.delete(projects).where(eq(projects.projId, id));
+  }
+
+  // Tasks
+  async getTasks(filters: any, page: number, limit: number): Promise<{ data: any[]; total: number }> {
+    const offset = (page - 1) * limit;
+    
+    let baseQuery = db.select({
+      taskId: tasks.taskId,
+      projectId: tasks.projectId,
+      taskDescription: tasks.taskDescription,
+      assignedTo: tasks.assignedTo,
+      appReceivedDate: tasks.appReceivedDate,
+      startDate: tasks.startDate,
+      dueDate: tasks.dueDate,
+      releaseDate: tasks.releaseDate,
+      priority: tasks.priority,
+      taskStatus: tasks.taskStatus,
+      createdAt: tasks.createdAt,
+      projectName: projects.projectName,
+      bankName: banks.bankName,
+    })
+    .from(tasks)
+    .leftJoin(projects, eq(tasks.projectId, projects.projId))
+    .leftJoin(banks, eq(projects.bankId, banks.bankId));
+
+    const conditions = [];
+    if (filters.priority) conditions.push(eq(tasks.priority, filters.priority));
+    if (filters.status) conditions.push(eq(tasks.taskStatus, filters.status));
+    if (filters.projectId) conditions.push(eq(tasks.projectId, Number(filters.projectId)));
+    if (filters.bankId) conditions.push(eq(projects.bankId, Number(filters.bankId)));
+    if (filters.assignedTo) conditions.push(ilike(tasks.assignedTo, `%${filters.assignedTo}%`));
+    
+    // Dates
+    if (filters.startDate) conditions.push(gte(tasks.startDate, filters.startDate));
+    if (filters.endDate) conditions.push(lte(tasks.dueDate, filters.endDate));
+
+    if (conditions.length > 0) {
+      // @ts-ignore
+      baseQuery.where(and(...conditions));
+    }
+
+    // @ts-ignore
+    const data = await baseQuery.limit(limit).offset(offset).orderBy(desc(tasks.createdAt));
+
+    // Total
+    let countQuery = db.select({ count: count() }).from(tasks)
+      .leftJoin(projects, eq(tasks.projectId, projects.projId));
+    
+    if (conditions.length > 0) {
+      // @ts-ignore
+      countQuery.where(and(...conditions));
+    }
+    const [totalRes] = await countQuery;
+
+    return { data, total: Number(totalRes.count) };
+  }
+
+  async getTask(id: number): Promise<Task | undefined> {
+    const [task] = await db.select().from(tasks).where(eq(tasks.taskId, id));
+    return task;
+  }
+
+  async createTask(task: InsertTask): Promise<Task> {
+    const [newTask] = await db.insert(tasks).values(task).returning();
+    return newTask;
+  }
+
+  async updateTask(id: number, task: Partial<InsertTask>): Promise<Task | undefined> {
+    const [updated] = await db.update(tasks).set({ ...task, updatedAt: new Date() }).where(eq(tasks.taskId, id)).returning();
+    return updated;
+  }
+
+  async deleteTask(id: number): Promise<void> {
+    await db.delete(tasks).where(eq(tasks.taskId, id));
+  }
+
+  // Comments
+  async getComments(taskId: number): Promise<TaskComment[]> {
+    return db.select().from(taskComments).where(eq(taskComments.taskId, taskId)).orderBy(desc(taskComments.createdAt));
+  }
+
+  async createComment(comment: InsertTaskComment): Promise<TaskComment> {
+    const [newComment] = await db.insert(taskComments).values(comment).returning();
+    return newComment;
+  }
+
+  // Dashboard
+  async getDashboardStats(): Promise<any> {
+    // 1. Releases this week
+    // Simple mock-ish calculation using current date logic in SQL or JS
+    const now = new Date();
+    const startOfWeek = new Date(now.setDate(now.getDate() - now.getDay()));
+    const endOfWeek = new Date(now.setDate(now.getDate() - now.getDay() + 6));
+    
+    // We'll just fetch all releases and filter or rely on frontend? Better to aggregate.
+    // For "Releases this week":
+    const [releases] = await db.select({ count: count() })
+      .from(tasks)
+      .where(and(gte(tasks.releaseDate, startOfWeek.toISOString()), lte(tasks.releaseDate, endOfWeek.toISOString())));
+
+    // 2. Tasks by Person
+    const byPerson = await db.select({ name: tasks.assignedTo, value: count() })
+      .from(tasks)
+      .groupBy(tasks.assignedTo);
+
+    // 3. Tasks by Status
+    const byStatus = await db.select({ name: tasks.taskStatus, value: count() })
+      .from(tasks)
+      .groupBy(tasks.taskStatus);
+
+    // 4. Tasks by Priority
+    const byPriority = await db.select({ name: tasks.priority, value: count() })
+      .from(tasks)
+      .groupBy(tasks.priority);
+
+    return {
+      releasesThisWeek: Number(releases.count),
+      tasksByPerson: byPerson.map(p => ({ name: p.name || 'Unassigned', value: Number(p.value) })),
+      tasksByStatus: byStatus.map(s => ({ name: s.name || 'Unknown', value: Number(s.value) })),
+      tasksByPriority: byPriority.map(p => ({ name: p.name || 'None', value: Number(p.value) })),
+    };
+  }
+
+  // Audit
+  async getAuditLogs(page: number, limit: number, filters?: any): Promise<{ data: AuditLog[]; total: number }> {
+    const offset = (page - 1) * limit;
+    let query = db.select().from(auditLogs);
+    
+    const conditions = [];
+    if (filters?.entityType) conditions.push(eq(auditLogs.entityType, filters.entityType));
+    if (filters?.entityId) conditions.push(eq(auditLogs.entityId, Number(filters.entityId)));
+
+    if (conditions.length > 0) {
+      // @ts-ignore
+      query.where(and(...conditions));
+    }
+
+    // @ts-ignore
+    const data = await query.limit(limit).offset(offset).orderBy(desc(auditLogs.changedAt));
+
+    // Total
+    let countQuery = db.select({ count: count() }).from(auditLogs);
+    if (conditions.length > 0) {
+      // @ts-ignore
+      countQuery.where(and(...conditions));
+    }
+    const [totalRes] = await countQuery;
+
+    return { data, total: Number(totalRes.count) };
+  }
+
+  async createAuditLog(log: InsertAuditLog): Promise<AuditLog> {
+    const [newLog] = await db.insert(auditLogs).values(log).returning();
+    return newLog;
+  }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();

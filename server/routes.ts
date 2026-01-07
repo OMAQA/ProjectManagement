@@ -1,16 +1,354 @@
-import type { Express } from "express";
+
+import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { api, errorSchemas } from "@shared/routes";
+import { z } from "zod";
+import jwt from "jsonwebtoken";
+import { insertUserSchema, insertAuditLogSchema } from "@shared/schema";
+import { scrypt, randomBytes, timingSafeEqual } from "crypto";
+import { promisify } from "util";
+
+const scryptAsync = promisify(scrypt);
+const JWT_SECRET = process.env.JWT_SECRET || "super_secret_jwt_key_123";
+
+// Helper for Hashing
+async function hashPassword(password: string) {
+  const salt = randomBytes(16).toString("hex");
+  const buf = (await scryptAsync(password, salt, 64)) as Buffer;
+  return `${buf.toString("hex")}.${salt}`;
+}
+
+async function verifyPassword(password: string, stored: string) {
+  const [hashed, salt] = stored.split(".");
+  const buf = (await scryptAsync(password, salt, 64)) as Buffer;
+  return timingSafeEqual(Buffer.from(hashed, "hex"), buf);
+}
+
+// Middleware for JWT verification
+const authenticateToken = (req: Request, res: Response, next: NextFunction) => {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+
+  if (!token) return res.status(401).json({ message: "No token provided" });
+
+  jwt.verify(token, JWT_SECRET, (err: any, user: any) => {
+    if (err) return res.status(403).json({ message: "Invalid token" });
+    // @ts-ignore
+    req.user = user;
+    next();
+  });
+};
+
+// Helper for audit logging
+async function logAudit(entityType: string, entityId: number, fieldName: string, oldValue: any, newValue: any, changedBy: string) {
+  try {
+    await storage.createAuditLog({
+      entityType,
+      entityId,
+      fieldName,
+      oldValue: String(oldValue),
+      newValue: String(newValue),
+      changedBy
+    });
+  } catch (e) {
+    console.error("Failed to write audit log", e);
+  }
+}
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  // ==========================================
+  // AUTH ROUTES
+  // ==========================================
+  
+  // Config
+  app.get(api.auth.config.path, (req, res) => {
+    // Config via env, default to LOCAL for now
+    const mode = process.env.AUTH_MODE === 'LDAP' ? 'LDAP' : 'LOCAL';
+    res.json({ authMode: mode });
+  });
+
+  // Login
+  app.post(api.auth.login.path, async (req, res) => {
+    try {
+      const { email, password } = api.auth.login.input.parse(req.body);
+      const user = await storage.getUserByEmail(email);
+
+      // In real LDAP mode, verify against LDAP here.
+      // For LOCAL mode:
+      if (!user || !user.passwordHash) {
+        return res.status(401).json({ message: "Invalid credentials" });
+      }
+
+      const isValid = await verifyPassword(password, user.passwordHash);
+      if (!isValid) {
+        return res.status(401).json({ message: "Invalid credentials" });
+      }
+
+      const token = jwt.sign({ userId: user.userId, email: user.email, name: user.fullName }, JWT_SECRET, { expiresIn: '24h' });
+      
+      // Update last login
+      // await storage.updateUserLastLogin(user.userId); // Add if needed
+
+      res.json({ token, user });
+    } catch (e) {
+      res.status(400).json({ message: "Invalid request" });
+    }
+  });
+
+  // Signup
+  app.post(api.auth.signup.path, async (req, res) => {
+    try {
+      const input = api.auth.signup.input.parse(req.body);
+      
+      // Check existing
+      const existing = await storage.getUserByEmail(input.email);
+      if (existing) {
+        return res.status(400).json({ message: "Email already exists" });
+      }
+
+      const hashedPassword = await hashPassword(input.password);
+      const newUser = await storage.createUser({
+        email: input.email,
+        fullName: input.fullName,
+        authSource: 'LOCAL',
+        passwordHash: hashedPassword,
+        isActive: true
+      });
+
+      res.status(201).json(newUser);
+    } catch (e) {
+      res.status(400).json({ message: "Error creating user" });
+    }
+  });
+
+  // Me
+  app.get(api.auth.me.path, authenticateToken, async (req, res) => {
+    // @ts-ignore
+    const user = await storage.getUser(req.user.userId);
+    if (!user) return res.status(401).json({ message: "User not found" });
+    res.json(user);
+  });
+
+  // ==========================================
+  // APP ROUTES (Protected)
+  // ==========================================
+
+  // Users
+  app.get(api.users.list.path, authenticateToken, async (req, res) => {
+    const users = await storage.getUsers();
+    res.json(users);
+  });
+
+  // Banks
+  app.get(api.banks.list.path, authenticateToken, async (req, res) => {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 10;
+    const result = await storage.getBanks(page, limit);
+    res.json({ ...result, page, limit });
+  });
+
+  app.post(api.banks.create.path, authenticateToken, async (req, res) => {
+    try {
+      const input = api.banks.create.input.parse(req.body);
+      const bank = await storage.createBank(input);
+      // @ts-ignore
+      await logAudit('BANK', bank.bankId, 'ALL', null, JSON.stringify(bank), req.user.email);
+      res.status(201).json(bank);
+    } catch (e) {
+      res.status(400).json({ message: "Validation error or Duplicate" });
+    }
+  });
+
+  app.get(api.banks.get.path, authenticateToken, async (req, res) => {
+    const bank = await storage.getBank(Number(req.params.id));
+    if (!bank) return res.status(404).json({ message: "Not found" });
+    res.json(bank);
+  });
+
+  app.put(api.banks.update.path, authenticateToken, async (req, res) => {
+    try {
+      const input = api.banks.update.input.parse(req.body);
+      const oldBank = await storage.getBank(Number(req.params.id));
+      const updated = await storage.updateBank(Number(req.params.id), input);
+      if (!updated) return res.status(404).json({ message: "Not found" });
+      
+      // @ts-ignore
+      await logAudit('BANK', updated.bankId, 'UPDATE', JSON.stringify(oldBank), JSON.stringify(updated), req.user.email);
+      res.json(updated);
+    } catch (e) {
+      res.status(400).json({ message: "Error updating" });
+    }
+  });
+
+  app.delete(api.banks.delete.path, authenticateToken, async (req, res) => {
+    const id = Number(req.params.id);
+    await storage.deleteBank(id);
+    // @ts-ignore
+    await logAudit('BANK', id, 'DELETE', 'EXISTING', 'DELETED', req.user.email);
+    res.status(204).send();
+  });
+
+  // Projects
+  app.get(api.projects.list.path, authenticateToken, async (req, res) => {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 10;
+    const bankId = req.query.bankId ? Number(req.query.bankId) : undefined;
+    const result = await storage.getProjects(page, limit, bankId);
+    res.json({ ...result, page, limit });
+  });
+
+  app.post(api.projects.create.path, authenticateToken, async (req, res) => {
+    try {
+      const input = api.projects.create.input.parse(req.body);
+      // Logic: One SUPPORT per bank, Unique PAF per bank
+      // This is handled by DB constraints (unique indexes) which will throw errors.
+      // We can also check manually if we want nicer error messages.
+      
+      const project = await storage.createProject(input);
+      // @ts-ignore
+      await logAudit('PROJECT', project.projId, 'ALL', null, JSON.stringify(project), req.user.email);
+      res.status(201).json(project);
+    } catch (e: any) {
+      if (e.code === '23505') { // Postgres unique violation
+         return res.status(400).json({ message: "Duplicate PAF code or Support project limit reached." });
+      }
+      res.status(400).json({ message: "Error creating project" });
+    }
+  });
+
+  // Tasks
+  app.get(api.tasks.list.path, authenticateToken, async (req, res) => {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 20;
+    const filters = req.query;
+    const result = await storage.getTasks(filters, page, limit);
+    res.json({ ...result, page, limit });
+  });
+
+  app.post(api.tasks.create.path, authenticateToken, async (req, res) => {
+    try {
+      const input = api.tasks.create.input.parse(req.body);
+      const task = await storage.createTask(input);
+      // @ts-ignore
+      await logAudit('TASK', task.taskId, 'ALL', null, JSON.stringify(task), req.user.email);
+      res.status(201).json(task);
+    } catch (e) {
+      res.status(400).json({ message: "Validation error" });
+    }
+  });
+
+  app.put(api.tasks.update.path, authenticateToken, async (req, res) => {
+    try {
+      const input = api.tasks.update.input.parse(req.body);
+      const oldTask = await storage.getTask(Number(req.params.id));
+      const updated = await storage.updateTask(Number(req.params.id), input);
+      if (!updated) return res.status(404).json({ message: "Not found" });
+      
+      // @ts-ignore
+      await logAudit('TASK', updated.taskId, 'UPDATE', JSON.stringify(oldTask), JSON.stringify(updated), req.user.email);
+      res.json(updated);
+    } catch (e) {
+      res.status(400).json({ message: "Error updating" });
+    }
+  });
+
+  app.delete(api.tasks.delete.path, authenticateToken, async (req, res) => {
+    const id = Number(req.params.id);
+    await storage.deleteTask(id);
+    // @ts-ignore
+    await logAudit('TASK', id, 'DELETE', 'EXISTING', 'DELETED', req.user.email);
+    res.status(204).send();
+  });
+
+  // Comments
+  app.get(api.comments.list.path, authenticateToken, async (req, res) => {
+    const taskId = Number(req.params.taskId);
+    const comments = await storage.getComments(taskId);
+    res.json(comments);
+  });
+
+  app.post(api.comments.create.path, authenticateToken, async (req, res) => {
+    try {
+      const input = api.comments.create.input.parse(req.body);
+      const taskId = Number(req.params.taskId);
+      // @ts-ignore
+      const user = req.user;
+      const comment = await storage.createComment({
+        taskId,
+        commentText: input.commentText,
+        commentedBy: user.email || user.name || 'Unknown'
+      });
+      res.status(201).json(comment);
+    } catch (e) {
+      res.status(400).json({ message: "Error creating comment" });
+    }
+  });
+
+  // Dashboard
+  app.get(api.dashboard.stats.path, authenticateToken, async (req, res) => {
+    const stats = await storage.getDashboardStats();
+    res.json(stats);
+  });
+
+  // Audit
+  app.get(api.audit.list.path, authenticateToken, async (req, res) => {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 20;
+    const result = await storage.getAuditLogs(page, limit, req.query);
+    res.json({ ...result, page, limit });
+  });
+
+  // Seed Data function
+  await seedDatabase();
 
   return httpServer;
+}
+
+async function seedDatabase() {
+  const users = await storage.getUsers();
+  if (users.length === 0) {
+    console.log("Seeding database...");
+    // Create Admin User
+    const hashedPassword = await hashPassword("admin123");
+    await storage.createUser({
+      email: "admin@example.com",
+      fullName: "Admin User",
+      authSource: "LOCAL",
+      passwordHash: hashedPassword,
+      isActive: true
+    });
+
+    // Create Sample Bank
+    const bank = await storage.createBank({ bankName: "Global Bank" });
+    
+    // Create Sample Projects
+    const pafProject = await storage.createProject({
+      bankId: bank.bankId,
+      projectName: "Migration 2026",
+      pafCode: "PAF-2026-001",
+      projectType: "PAF"
+    });
+
+    const supportProject = await storage.createProject({
+      bankId: bank.bankId,
+      projectName: "General Support",
+      projectType: "SUPPORT"
+    });
+
+    // Create Tasks
+    await storage.createTask({
+      projectId: pafProject.projId,
+      taskDescription: "Initial requirements gathering",
+      assignedTo: "admin@example.com",
+      priority: "High",
+      taskStatus: "In Progress",
+      startDate: new Date().toISOString(),
+      dueDate: new Date(Date.now() + 86400000 * 7).toISOString()
+    });
+  }
 }

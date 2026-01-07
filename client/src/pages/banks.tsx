@@ -1,0 +1,176 @@
+import { useState } from "react";
+import { useBanks, useCreateBank, useUpdateBank, useDeleteBank } from "@/hooks/use-banks";
+import { LayoutShell } from "@/components/layout-shell";
+import { Button } from "@/components/ui/button";
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow
+} from "@/components/ui/table";
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Plus, Pencil, Trash2, Loader2, Building2 } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+
+const bankSchema = z.object({
+  bankName: z.string().min(1, "Bank name is required"),
+});
+
+export default function BanksPage() {
+  const { data, isLoading } = useBanks();
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [editingBank, setEditingBank] = useState<{ id: number; name: string } | null>(null);
+
+  return (
+    <LayoutShell>
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h1 className="text-3xl font-display font-bold">Banks</h1>
+          <p className="text-muted-foreground mt-1">Manage partner banks and their projects.</p>
+        </div>
+        <Button onClick={() => { setEditingBank(null); setIsDialogOpen(true); }} className="btn-gradient">
+          <Plus className="w-4 h-4 mr-2" />
+          Add Bank
+        </Button>
+      </div>
+
+      <div className="glass-card rounded-xl overflow-hidden border border-border/50 shadow-sm">
+        {isLoading ? (
+          <div className="p-12 flex justify-center"><Loader2 className="animate-spin text-primary" /></div>
+        ) : (
+          <Table>
+            <TableHeader className="bg-muted/50">
+              <TableRow>
+                <TableHead>Bank Name</TableHead>
+                <TableHead className="text-center">Projects</TableHead>
+                <TableHead className="text-center">Tasks</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data?.data.map((bank) => (
+                <TableRow key={bank.bankId} className="hover:bg-muted/30 transition-colors">
+                  <TableCell className="font-medium flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary">
+                      <Building2 className="w-4 h-4" />
+                    </div>
+                    {bank.bankName}
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <span className="px-2 py-1 rounded-md bg-secondary text-xs font-semibold">{bank.projectsCount}</span>
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <span className="px-2 py-1 rounded-md bg-secondary text-xs font-semibold">{bank.tasksCount}</span>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-2">
+                      <Button variant="ghost" size="icon" onClick={() => { setEditingBank({ id: bank.bankId, name: bank.bankName }); setIsDialogOpen(true); }}>
+                        <Pencil className="w-4 h-4 text-muted-foreground hover:text-primary" />
+                      </Button>
+                      <DeleteBankButton id={bank.bankId} />
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {data?.data.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={4} className="h-32 text-center text-muted-foreground">
+                    No banks found. Add your first one above.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        )}
+      </div>
+
+      <BankDialog 
+        open={isDialogOpen} 
+        onOpenChange={setIsDialogOpen} 
+        initialData={editingBank} 
+      />
+    </LayoutShell>
+  );
+}
+
+function BankDialog({ open, onOpenChange, initialData }: { open: boolean, onOpenChange: (open: boolean) => void, initialData: { id: number, name: string } | null }) {
+  const { toast } = useToast();
+  const createMutation = useCreateBank();
+  const updateMutation = useUpdateBank();
+  
+  const form = useForm<z.infer<typeof bankSchema>>({
+    resolver: zodResolver(bankSchema),
+    defaultValues: { bankName: "" },
+    values: initialData ? { bankName: initialData.name } : undefined,
+  });
+
+  const onSubmit = (data: z.infer<typeof bankSchema>) => {
+    if (initialData) {
+      updateMutation.mutate({ id: initialData.id, ...data }, {
+        onSuccess: () => {
+          toast({ title: "Bank updated successfully" });
+          onOpenChange(false);
+          form.reset();
+        }
+      });
+    } else {
+      createMutation.mutate(data, {
+        onSuccess: () => {
+          toast({ title: "Bank created successfully" });
+          onOpenChange(false);
+          form.reset();
+        }
+      });
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{initialData ? "Edit Bank" : "Add New Bank"}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 pt-4">
+          <div className="space-y-2">
+            <Label>Bank Name</Label>
+            <Input {...form.register("bankName")} placeholder="e.g. Chase Bank" />
+            {form.formState.errors.bankName && <p className="text-xs text-destructive">{form.formState.errors.bankName.message}</p>}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
+              {(createMutation.isPending || updateMutation.isPending) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Save Bank
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DeleteBankButton({ id }: { id: number }) {
+  const { mutate, isPending } = useDeleteBank();
+  const { toast } = useToast();
+
+  return (
+    <Button 
+      variant="ghost" 
+      size="icon" 
+      disabled={isPending}
+      onClick={() => {
+        if (confirm("Are you sure? This will delete all projects and tasks associated with this bank.")) {
+          mutate(id, {
+            onSuccess: () => toast({ title: "Bank deleted" })
+          });
+        }
+      }}
+    >
+      <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive" />
+    </Button>
+  );
+}

@@ -1,18 +1,150 @@
-import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+
+import { pgTable, text, serial, integer, boolean, timestamp, varchar, date, uniqueIndex, unique } from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+// ==========================================
+// DATA MODEL (Matching MSSQL Spec)
+// ==========================================
+
+// 1. Users
 export const users = pgTable("users", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+  userId: serial("user_id").primaryKey(),
+  email: varchar("email", { length: 255 }).notNull().unique(),
+  fullName: varchar("full_name", { length: 255 }).notNull(),
+  authSource: varchar("auth_source", { length: 20 }).notNull(), // 'LOCAL' | 'LDAP'
+  passwordHash: varchar("password_hash", { length: 255 }), // NULL for LDAP
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  lastLoginAt: timestamp("last_login_at"),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
+// 2. Banks
+export const banks = pgTable("banks", {
+  bankId: serial("bank_id").primaryKey(),
+  bankName: varchar("bank_name", { length: 100 }).notNull().unique(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
+// 3. Projects
+export const projects = pgTable("projects", {
+  projId: serial("proj_id").primaryKey(),
+  bankId: integer("bank_id").notNull().references(() => banks.bankId, { onDelete: 'cascade' }),
+  projectName: varchar("project_name", { length: 200 }).notNull(),
+  pafCode: varchar("paf_code", { length: 100 }), // Nullable
+  projectType: varchar("project_type", { length: 20 }).notNull().default('PAF'), // 'PAF' or 'SUPPORT'
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => ({
+  // One PAF code per bank (PAF projects only) - approximate logic via unique index on bank_id + paf_code
+  // Note: Drizzle definition for partial unique index might need raw SQL or specific driver support, 
+  // but we will enforce logic in API for complex conditional uniqueness.
+  // Standard unique index for bank_id + paf_code where paf_code is not null:
+  uniquePaf: uniqueIndex("uq_projects_bank_paf").on(t.bankId, t.pafCode),
+}));
+
+// 4. Tasks
+export const tasks = pgTable("tasks", {
+  taskId: serial("task_id").primaryKey(),
+  projectId: integer("project_id").notNull().references(() => projects.projId, { onDelete: 'cascade' }),
+  taskDescription: text("task_description").notNull(),
+  assignedTo: varchar("assigned_to", { length: 100 }), // Stores email or name as per spec
+  appReceivedDate: date("app_received_date"),
+  startDate: date("start_date"),
+  dueDate: date("due_date"),
+  releaseDate: date("release_date"),
+  priority: varchar("priority", { length: 20 }), // Low, Medium, High, Critical
+  taskStatus: varchar("task_status", { length: 30 }), // Open, In Progress, On Hold, Completed
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// 5. Task Comments
+export const taskComments = pgTable("task_comments", {
+  commentId: serial("comment_id").primaryKey(),
+  taskId: integer("task_id").notNull().references(() => tasks.taskId, { onDelete: 'cascade' }),
+  commentText: text("comment_text").notNull(),
+  commentedBy: varchar("commented_by", { length: 100 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// 6. Audit Logs
+export const auditLogs = pgTable("audit_logs", {
+  auditId: serial("audit_id").primaryKey(),
+  entityType: varchar("entity_type", { length: 50 }).notNull(), // 'BANK', 'PROJECT', 'TASK'
+  entityId: integer("entity_id").notNull(),
+  fieldName: varchar("field_name", { length: 100 }).notNull(),
+  oldValue: text("old_value"),
+  newValue: text("new_value"),
+  changedBy: varchar("changed_by", { length: 100 }),
+  changedAt: timestamp("changed_at").defaultNow().notNull(),
+});
+
+// ==========================================
+// RELATIONS
+// ==========================================
+export const banksRelations = relations(banks, ({ many }) => ({
+  projects: many(projects),
+}));
+
+export const projectsRelations = relations(projects, ({ one, many }) => ({
+  bank: one(banks, { fields: [projects.bankId], references: [banks.bankId] }),
+  tasks: many(tasks),
+}));
+
+export const tasksRelations = relations(tasks, ({ one, many }) => ({
+  project: one(projects, { fields: [tasks.projectId], references: [projects.projId] }),
+  comments: many(taskComments),
+}));
+
+export const taskCommentsRelations = relations(taskComments, ({ one }) => ({
+  task: one(tasks, { fields: [taskComments.taskId], references: [tasks.taskId] }),
+}));
+
+// ==========================================
+// ZOD SCHEMAS
+// ==========================================
+export const insertUserSchema = createInsertSchema(users).omit({ userId: true, createdAt: true, lastLoginAt: true });
+export const insertBankSchema = createInsertSchema(banks).omit({ bankId: true, createdAt: true });
+export const insertProjectSchema = createInsertSchema(projects).omit({ projId: true, createdAt: true });
+export const insertTaskSchema = createInsertSchema(tasks).omit({ taskId: true, createdAt: true, updatedAt: true });
+export const insertCommentSchema = createInsertSchema(taskComments).omit({ commentId: true, createdAt: true });
+export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({ auditId: true, changedAt: true });
+
+// ==========================================
+// TYPES
+// ==========================================
 export type User = typeof users.$inferSelect;
+export type InsertUser = z.infer<typeof insertUserSchema>;
+
+export type Bank = typeof banks.$inferSelect;
+export type InsertBank = z.infer<typeof insertBankSchema>;
+
+export type Project = typeof projects.$inferSelect;
+export type InsertProject = z.infer<typeof insertProjectSchema>;
+
+export type Task = typeof tasks.$inferSelect;
+export type InsertTask = z.infer<typeof insertTaskSchema>;
+
+export type TaskComment = typeof taskComments.$inferSelect;
+export type InsertTaskComment = z.infer<typeof insertCommentSchema>;
+
+export type AuditLog = typeof auditLogs.$inferSelect;
+export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
+
+// Auth Config Type
+export type AuthConfig = {
+  authMode: 'LOCAL' | 'LDAP';
+};
+
+// Dashboard Stats Type
+export type DashboardStats = {
+  releasesThisWeek: number;
+  tasksByPerson: { name: string; value: number }[];
+  tasksByStatus: { name: string; value: number }[];
+  tasksByPriority: { name: string; value: number }[];
+};
+
+// Extended types for API responses
+export type BankWithCounts = Bank & { projectsCount: number; tasksCount: number };
+export type ProjectWithCounts = Project & { tasksCount: number; bankName?: string };
