@@ -67,17 +67,30 @@ export default function BanksPage() {
                   </TableCell>
                   <TableCell className="text-center">
                     {bank.bugTrackerUrl ? (
-                      <a 
-                        href={bank.bugTrackerUrl} 
-                        target="_blank" 
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-md hover:bg-muted transition-colors text-primary"
-                        data-testid={`link-bug-tracker-${bank.bankId}`}
+                      <Button 
+                        variant="ghost" 
+                        size="icon" 
+                        asChild
+                        className="hover-elevate active-elevate-2 text-primary"
+                        data-testid={`button-bug-tracker-${bank.bankId}`}
+                      >
+                        <a 
+                          href={bank.bugTrackerUrl} 
+                          target="_blank" 
+                          rel="noopener noreferrer"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </a>
+                      </Button>
+                    ) : (
+                      <Button 
+                        variant="ghost" 
+                        size="icon" 
+                        disabled 
+                        className="text-muted-foreground opacity-50 cursor-not-allowed"
                       >
                         <ExternalLink className="w-4 h-4" />
-                      </a>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
+                      </Button>
                     )}
                   </TableCell>
                   <TableCell className="text-center">
