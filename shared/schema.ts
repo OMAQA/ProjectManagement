@@ -72,7 +72,19 @@ export const taskComments = pgTable("task_comments", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-// 6. Audit Logs
+// 6. Project Attachments
+export const projectAttachments = pgTable("project_attachments", {
+  attachmentId: serial("attachment_id").primaryKey(),
+  projectId: integer("project_id").notNull().references(() => projects.projId, { onDelete: 'cascade' }),
+  fileName: varchar("file_name", { length: 255 }).notNull(),
+  fileType: varchar("file_type", { length: 50 }).notNull(),
+  fileSize: integer("file_size").notNull(),
+  storagePath: varchar("storage_path", { length: 500 }).notNull(),
+  uploadedBy: varchar("uploaded_by", { length: 100 }).notNull(),
+  uploadedAt: timestamp("uploaded_at").defaultNow().notNull(),
+});
+
+// 7. Audit Logs
 export const auditLogs = pgTable("audit_logs", {
   auditId: serial("audit_id").primaryKey(),
   entityType: varchar("entity_type", { length: 50 }).notNull(), // 'BANK', 'PROJECT', 'TASK'
@@ -134,6 +146,10 @@ export type InsertTask = z.infer<typeof insertTaskSchema>;
 
 export type TaskComment = typeof taskComments.$inferSelect;
 export type InsertTaskComment = z.infer<typeof insertCommentSchema>;
+
+export type ProjectAttachment = typeof projectAttachments.$inferSelect;
+export const insertProjectAttachmentSchema = createInsertSchema(projectAttachments).omit({ attachmentId: true, uploadedAt: true });
+export type InsertProjectAttachment = z.infer<typeof insertProjectAttachmentSchema>;
 
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
