@@ -187,7 +187,26 @@ export async function registerRoutes(
       await logAudit('BANK', updated.bankId, 'UPDATE', JSON.stringify(oldBank), JSON.stringify(updated), req.user.email);
       res.json(updated);
     } catch (e) {
-      res.status(400).json({ message: "Error updating" });
+      res.status(400).json({ message: "Error updating bank" });
+    }
+  });
+
+  app.put(api.projects.update.path, authenticateToken, async (req, res) => {
+    try {
+      const input = api.projects.update.input.parse(req.body);
+      const id = Number(req.params.id);
+      const oldProject = await storage.getProject(id);
+      if (!oldProject) return res.status(404).json({ message: "Project not found" });
+      
+      const updated = await storage.updateProject(id, input);
+      if (!updated) return res.status(404).json({ message: "Update failed" });
+      
+      // @ts-ignore
+      await logAudit('PROJECT', id, 'UPDATE', JSON.stringify(oldProject), JSON.stringify(updated), req.user.email);
+      res.json(updated);
+    } catch (e) {
+      console.error("Project Update Error:", e);
+      res.status(400).json({ message: "Error updating project" });
     }
   });
 

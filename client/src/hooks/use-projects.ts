@@ -93,10 +93,17 @@ export function useUpdateProject() {
           credentials: "include",
         });
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.message || "Failed to update project");
+          const contentType = res.headers.get("content-type");
+          if (contentType && contentType.includes("application/json")) {
+            const errData = await res.json();
+            throw new Error(errData.message || "Failed to update project");
+          } else {
+            const text = await res.text();
+            throw new Error(`Server error (${res.status}): ${text.slice(0, 100)}`);
+          }
         }
-        const result = api.projects.update.responses[200].parse(await res.json());
+        const dataJson = await res.json();
+        const result = api.projects.update.responses[200].parse(dataJson);
         logger.debug('Projects', 'updateProject', 'OUTPUT', `Updated project ${id}`);
         return result;
       } catch (error) {
@@ -121,8 +128,14 @@ export function useDeleteProject() {
           credentials: "include" 
         });
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.message || "Failed to delete project");
+          const contentType = res.headers.get("content-type");
+          if (contentType && contentType.includes("application/json")) {
+            const errData = await res.json();
+            throw new Error(errData.message || "Failed to delete project");
+          } else {
+            const text = await res.text();
+            throw new Error(`Server error (${res.status}): ${text.slice(0, 100)}`);
+          }
         }
         logger.debug('Projects', 'deleteProject', 'OUTPUT', `Deleted project ${id}`);
       } catch (error) {
@@ -130,6 +143,9 @@ export function useDeleteProject() {
         throw error;
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.projects.list.path] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] });
+    },
   });
 }
