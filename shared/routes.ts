@@ -204,7 +204,7 @@ export const api = {
       }).optional(),
       responses: {
         200: z.object({
-          data: z.array(z.custom<typeof tasks.$inferSelect & { projectName?: string; bankName?: string }>()),
+          data: z.array(z.custom<typeof tasks.$inferSelect & { projectName?: string; bankName?: string; commentCount: number }>()),
           total: z.number(),
           page: z.number(),
           limit: z.number(),
