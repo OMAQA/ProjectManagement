@@ -44,6 +44,7 @@ export default function TasksPage() {
   const { data, isLoading } = useTasks(filters);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [commentingTaskId, setCommentingTaskId] = useState<number | null>(null);
   const { data: projects } = useProjects();
 
   const handleFilterChange = (key: keyof TaskFilters, value: string) => {
@@ -204,14 +205,15 @@ export default function TasksPage() {
                     ) : "-"}
                   </TableCell>
                   <TableCell>
-                    {task.commentCount > 0 ? (
-                      <Badge variant="secondary" className="px-2 py-0 h-6 text-xs gap-1.5 bg-primary/5 text-primary border-primary/10">
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        {task.commentCount}
-                      </Badge>
-                    ) : (
-                      <span className="text-muted-foreground text-xs">-</span>
-                    )}
+                    <Button 
+                      variant="ghost" 
+                      size="sm" 
+                      className="px-2 py-0 h-7 gap-1.5 hover:bg-primary/5 text-primary"
+                      onClick={() => setCommentingTaskId(task.taskId)}
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      {task.commentCount > 0 ? task.commentCount : "Add"}
+                    </Button>
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-2">
@@ -240,6 +242,20 @@ export default function TasksPage() {
         onOpenChange={setIsDialogOpen} 
         initialData={editingTask} 
       />
+
+      <Dialog open={!!commentingTaskId} onOpenChange={(open) => !open && setCommentingTaskId(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Task Comments</DialogTitle>
+            <DialogDescription>
+              View and add comments for this task.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="pt-4">
+            {commentingTaskId && <CommentsList taskId={commentingTaskId} />}
+          </div>
+        </DialogContent>
+      </Dialog>
     </LayoutShell>
   );
 }
