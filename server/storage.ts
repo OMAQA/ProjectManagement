@@ -158,7 +158,7 @@ export class DatabaseStorage implements IStorage {
     }
 
     // @ts-ignore
-    const data = await query.limit(limit).offset(offset);
+    const data = await query.limit(limit).offset(offset).orderBy(desc(projects.createdAt));
 
     // Total
     let countQuery = db.select({ count: count() }).from(projects);
