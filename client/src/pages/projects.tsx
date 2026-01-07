@@ -356,8 +356,10 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
 
   const validateFiles = (files: File[]): string | null => {
     for (const file of files) {
-      const ext = file.name.split('.').pop()?.toLowerCase();
-      if (!ext || !ALLOWED_EXTENSIONS.includes('.' + ext)) {
+      const fileName = file.name.toLowerCase();
+      const hasAllowedExtension = ALLOWED_EXTENSIONS.some(ext => fileName.endsWith(ext));
+      
+      if (!hasAllowedExtension) {
         return `Invalid file type: ${file.name}. Allowed: PDF, Word, Excel, PNG, JPG, JPEG, WEBP`;
       }
       if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
