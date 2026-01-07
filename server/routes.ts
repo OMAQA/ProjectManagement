@@ -266,6 +266,18 @@ export async function registerRoutes(
       const oldProject = await storage.getProject(id);
       if (!oldProject) return res.status(404).json({ message: "Project not found" });
       
+      // Delete project attachments from disk
+      const attachments = await storage.getAttachments(id);
+      for (const attachment of attachments) {
+        try {
+          if (fs.existsSync(attachment.storagePath)) {
+            fs.unlinkSync(attachment.storagePath);
+          }
+        } catch (err) {
+          console.error(`Failed to delete file from disk: ${attachment.storagePath}`, err);
+        }
+      }
+      
       await storage.deleteProject(id);
       
       // @ts-ignore
