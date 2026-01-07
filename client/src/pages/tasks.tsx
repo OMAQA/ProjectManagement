@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Plus, Pencil, Trash2, Loader2, Calendar, MessageSquare } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, Calendar, MessageSquare, Rocket } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -28,12 +28,27 @@ const taskSchema = z.object({
   taskStatus: z.enum(["Open", "In Progress", "On Hold", "Completed"]),
   startDate: z.string().optional(),
   dueDate: z.string().optional(),
+  releaseDate: z.string().optional(),
 });
 
+interface TaskFilters {
+  priority?: string;
+  status?: string;
+  projectId?: string;
+  bankId?: string;
+  assignedTo?: string;
+}
+
 export default function TasksPage() {
-  const { data, isLoading } = useTasks();
+  const [filters, setFilters] = useState<TaskFilters>({});
+  const { data, isLoading } = useTasks(filters);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const { data: projects } = useProjects();
+
+  const handleFilterChange = (key: keyof TaskFilters, value: string) => {
+    setFilters(prev => ({ ...prev, [key]: value === "all" ? undefined : value }));
+  };
 
   const getPriorityColor = (p: string) => {
     switch(p) {
@@ -66,6 +81,67 @@ export default function TasksPage() {
         </Button>
       </div>
 
+      <div className="glass-card rounded-xl p-6 border border-border/50 shadow-sm space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+          <div className="space-y-2">
+            <Label className="text-xs">Priority</Label>
+            <Select onValueChange={(v) => handleFilterChange("priority", v)} value={filters.priority || "all"}>
+              <SelectTrigger className="h-9"><SelectValue placeholder="All Priorities" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Priorities</SelectItem>
+                <SelectItem value="Low">Low</SelectItem>
+                <SelectItem value="Medium">Medium</SelectItem>
+                <SelectItem value="High">High</SelectItem>
+                <SelectItem value="Critical">Critical</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label className="text-xs">Status</Label>
+            <Select onValueChange={(v) => handleFilterChange("status", v)} value={filters.status || "all"}>
+              <SelectTrigger className="h-9"><SelectValue placeholder="All Statuses" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Statuses</SelectItem>
+                <SelectItem value="Open">Open</SelectItem>
+                <SelectItem value="In Progress">In Progress</SelectItem>
+                <SelectItem value="On Hold">On Hold</SelectItem>
+                <SelectItem value="Completed">Completed</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label className="text-xs">Project</Label>
+            <Select onValueChange={(v) => handleFilterChange("projectId", v)} value={filters.projectId || "all"}>
+              <SelectTrigger className="h-9"><SelectValue placeholder="All Projects" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Projects</SelectItem>
+                {projects?.data.map(p => (
+                  <SelectItem key={p.projId} value={p.projId.toString()}>{p.projectName}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label className="text-xs">Assigned To</Label>
+            <Input 
+              placeholder="Search user..." 
+              className="h-9" 
+              value={filters.assignedTo || ""}
+              onChange={(e) => handleFilterChange("assignedTo", e.target.value)}
+            />
+          </div>
+          <div className="flex items-end">
+            <Button 
+              variant="outline" 
+              className="w-full h-9" 
+              onClick={() => setFilters({})}
+            >
+              Clear Filters
+            </Button>
+          </div>
+        </div>
+      </div>
+
       <div className="glass-card rounded-xl overflow-hidden border border-border/50 shadow-sm">
         {isLoading ? (
           <div className="p-12 flex justify-center"><Loader2 className="animate-spin text-primary" /></div>
@@ -79,6 +155,8 @@ export default function TasksPage() {
                 <TableHead>Status</TableHead>
                 <TableHead>Priority</TableHead>
                 <TableHead>Due Date</TableHead>
+                <TableHead>Release Date</TableHead>
+                <TableHead>Comments</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -86,15 +164,7 @@ export default function TasksPage() {
               {data?.data.map((task) => (
                 <TableRow key={task.taskId} className="hover:bg-muted/30 transition-colors">
                   <TableCell className="font-medium max-w-[300px] truncate" title={task.taskDescription}>
-                    <div className="flex items-center gap-2">
-                      {task.taskDescription}
-                      {task.commentCount > 0 && (
-                        <Badge variant="secondary" className="px-1 py-0 h-4 text-[10px] gap-1 bg-primary/5 text-primary border-primary/10">
-                          <MessageSquare className="w-2.5 h-2.5" />
-                          {task.commentCount}
-                        </Badge>
-                      )}
-                    </div>
+                    {task.taskDescription}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{task.projectName}</TableCell>
                   <TableCell>
@@ -124,6 +194,24 @@ export default function TasksPage() {
                         {format(new Date(task.dueDate), 'MMM d')}
                       </div>
                     ) : "-"}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {task.releaseDate ? (
+                      <div className="flex items-center gap-1 text-muted-foreground">
+                        <Rocket className="w-3 h-3" />
+                        {format(new Date(task.releaseDate), 'MMM d')}
+                      </div>
+                    ) : "-"}
+                  </TableCell>
+                  <TableCell>
+                    {task.commentCount > 0 ? (
+                      <Badge variant="secondary" className="px-2 py-0 h-6 text-xs gap-1.5 bg-primary/5 text-primary border-primary/10">
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        {task.commentCount}
+                      </Badge>
+                    ) : (
+                      <span className="text-muted-foreground text-xs">-</span>
+                    )}
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-2">
@@ -178,6 +266,7 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
       taskStatus: initialData.taskStatus as any,
       startDate: initialData.startDate ? new Date(initialData.startDate).toISOString().split('T')[0] : undefined,
       dueDate: initialData.dueDate ? new Date(initialData.dueDate).toISOString().split('T')[0] : undefined,
+      releaseDate: initialData.releaseDate ? new Date(initialData.releaseDate).toISOString().split('T')[0] : undefined,
     } : undefined
   });
 
@@ -285,6 +374,17 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
                <div className="space-y-2">
                 <Label>Due Date</Label>
                 <Input type="date" {...form.register("dueDate")} />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Start Date</Label>
+                <Input type="date" {...form.register("startDate")} />
+              </div>
+              <div className="space-y-2">
+                <Label>Release Date</Label>
+                <Input type="date" {...form.register("releaseDate")} />
               </div>
             </div>
 
