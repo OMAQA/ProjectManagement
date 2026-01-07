@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, buildUrl } from "@shared/routes";
 import { type InsertTask, type InsertTaskComment } from "@shared/schema";
+import { logger } from "@/lib/logger";
 
 interface TaskFilters {
   priority?: string;
@@ -40,12 +41,21 @@ export function useTasks(filters?: TaskFilters) {
   return useQuery({
     queryKey: [api.tasks.list.path, filters],
     queryFn: async () => {
-      const res = await fetch(url, { 
-        headers: getAuthHeader(),
-        credentials: "include" 
-      });
-      if (!res.ok) throw new Error("Failed to fetch tasks");
-      return api.tasks.list.responses[200].parse(await res.json());
+      logger.debug('Tasks', 'fetchTasks', 'INPUT', JSON.stringify(filters));
+      try {
+        const res = await fetch(url, { 
+          headers: getAuthHeader(),
+          credentials: "include" 
+        });
+        if (!res.ok) throw new Error("Failed to fetch tasks");
+        const data = await res.json();
+        const parsed = api.tasks.list.responses[200].parse(data);
+        logger.debug('Tasks', 'fetchTasks', 'OUTPUT', `Fetched ${parsed.data.length} tasks`);
+        return parsed;
+      } catch (error) {
+        logger.error('Tasks', 'fetchTasks', 'ERROR', String(error));
+        throw error;
+      }
     },
   });
 }
@@ -54,14 +64,22 @@ export function useCreateTask() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (data: InsertTask) => {
-      const res = await fetch(api.tasks.create.path, {
-        method: "POST",
-        headers: getMutationHeaders(),
-        body: JSON.stringify(data),
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to create task");
-      return api.tasks.create.responses[201].parse(await res.json());
+      logger.debug('Tasks', 'createTask', 'INPUT', JSON.stringify(data));
+      try {
+        const res = await fetch(api.tasks.create.path, {
+          method: "POST",
+          headers: getMutationHeaders(),
+          body: JSON.stringify(data),
+          credentials: "include",
+        });
+        if (!res.ok) throw new Error("Failed to create task");
+        const result = api.tasks.create.responses[201].parse(await res.json());
+        logger.debug('Tasks', 'createTask', 'OUTPUT', `Created task ${result.taskId}`);
+        return result;
+      } catch (error) {
+        logger.error('Tasks', 'createTask', 'ERROR', String(error));
+        throw error;
+      }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] }),
   });
@@ -71,15 +89,23 @@ export function useUpdateTask() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, ...data }: { id: number } & Partial<InsertTask>) => {
-      const url = buildUrl(api.tasks.update.path, { id });
-      const res = await fetch(url, {
-        method: "PUT",
-        headers: getMutationHeaders(),
-        body: JSON.stringify(data),
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to update task");
-      return api.tasks.update.responses[200].parse(await res.json());
+      logger.debug('Tasks', 'updateTask', 'INPUT', JSON.stringify({ id, ...data }));
+      try {
+        const url = buildUrl(api.tasks.update.path, { id });
+        const res = await fetch(url, {
+          method: "PUT",
+          headers: getMutationHeaders(),
+          body: JSON.stringify(data),
+          credentials: "include",
+        });
+        if (!res.ok) throw new Error("Failed to update task");
+        const result = api.tasks.update.responses[200].parse(await res.json());
+        logger.debug('Tasks', 'updateTask', 'OUTPUT', `Updated task ${id}`);
+        return result;
+      } catch (error) {
+        logger.error('Tasks', 'updateTask', 'ERROR', String(error));
+        throw error;
+      }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] }),
   });
@@ -89,13 +115,20 @@ export function useDeleteTask() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: number) => {
-      const url = buildUrl(api.tasks.delete.path, { id });
-      const res = await fetch(url, { 
-        method: "DELETE", 
-        headers: getAuthHeader(),
-        credentials: "include" 
-      });
-      if (!res.ok) throw new Error("Failed to delete task");
+      logger.debug('Tasks', 'deleteTask', 'INPUT', id.toString());
+      try {
+        const url = buildUrl(api.tasks.delete.path, { id });
+        const res = await fetch(url, { 
+          method: "DELETE", 
+          headers: getAuthHeader(),
+          credentials: "include" 
+        });
+        if (!res.ok) throw new Error("Failed to delete task");
+        logger.debug('Tasks', 'deleteTask', 'OUTPUT', `Deleted task ${id}`);
+      } catch (error) {
+        logger.error('Tasks', 'deleteTask', 'ERROR', String(error));
+        throw error;
+      }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] }),
   });

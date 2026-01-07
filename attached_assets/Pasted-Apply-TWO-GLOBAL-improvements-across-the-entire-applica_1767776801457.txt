@@ -1,0 +1,108 @@
+Apply TWO GLOBAL improvements across the entire application:
+1) Table rendering & layout responsiveness
+2) Consistent debugging logs for all functions
+
+========================
+PART 1: TABLES & LAYOUT
+========================
+Do NOT change or re-implement the existing sidebar collapse/expand logic — only make content react correctly to it.
+
+GLOBAL TABLE BEHAVIOR
+- Remove text truncation (ellipsis) from ALL table cells globally
+- Enable dynamic text wrapping everywhere:
+  - white-space: normal
+  - word-break: break-word
+  - overflow-wrap: anywhere
+- Table rows must auto-expand vertically based on content length
+- No table cell should hide or clip content by default
+
+LONG CONTENT HANDLING (POLISH)
+- For extremely long text (names, descriptions, comments, audit values):
+  - Show full content by default
+  - If rows become excessively tall, add a subtle UX enhancement:
+    - Expand / collapse row OR
+    - “View more / View less” toggle inside the cell
+- This enhancement must never hide data by default
+- Must be consistent across all tables
+
+TABLE RESPONSIVENESS WITH SIDEBAR
+- When the sidebar is collapsed or expanded:
+  - Tables must automatically reflow to use available width
+  - No hard-coded widths tied to sidebar state
+- All tables must use width: 100% and resize dynamically
+
+COLUMN BEHAVIOR
+- Columns size naturally based on available space
+- Avoid fixed column widths unless unavoidable
+- Horizontal scrolling only as a last resort
+
+SCOPE
+- Apply globally to ALL tables (existing and future)
+- Implement via shared table components or global styles
+- No per-page hacks
+
+VALIDATION
+- Test with long names, long descriptions, and audit logs
+- Toggle sidebar open/close
+- Ensure no hidden content and clean UI
+
+========================
+PART 2: GLOBAL LOGGING
+========================
+
+GOAL
+- Add clear, consistent console logging for debugging
+- Logs must capture:
+  - Function entry
+  - Inputs
+  - Outputs
+  - Errors
+
+LOGGING RULES
+- Add logging to:
+  - All frontend utility functions
+  - API calls
+  - Data transformation functions
+  - Form submit handlers
+  - Table data loaders
+- Do NOT log:
+  - Passwords
+  - Tokens
+  - Secrets
+  - PII (mask if unavoidable)
+
+LOG FORMAT (CONSISTENT)
+- Use a structured format:
+  - [MODULE] [FUNCTION] [STAGE] message
+Examples:
+  - [Projects] [fetchProjects] [INPUT] params
+  - [Projects] [fetchProjects] [OUTPUT] response summary
+  - [Projects] [fetchProjects] [ERROR] error object
+
+ERROR HANDLING
+- Catch and log errors explicitly
+- Include:
+  - Error message
+  - Stack trace (if available)
+- Re-throw errors where appropriate (do not swallow errors)
+
+IMPLEMENTATION
+- Prefer a shared logger utility (e.g., logger.ts / logger.js)
+- Logger should wrap console.log / console.error
+- Support log levels:
+  - debug
+  - info
+  - warn
+  - error
+- Default all logs to console output (no external services)
+
+NON-BREAKING
+- Logging must not change application behavior
+- No async flow or return values should be affected
+
+VALIDATION
+- Trigger:
+  - Successful API calls
+  - Failed API calls
+  - Form validation errors
+- Confirm logs appear in browser console clearly and consistently
