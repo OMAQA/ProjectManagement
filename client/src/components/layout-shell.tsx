@@ -9,19 +9,32 @@ import {
   LogOut, 
   Menu, 
   X,
-  User,
+  ChevronLeft,
+  ChevronRight,
   Settings
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLogout, useUser } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export function LayoutShell({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(false);
   const { logout } = useLogout();
   const { data: user } = useUser();
+
+  // Load collapsed state from localStorage on mount
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("sidebarCollapsed");
+      if (stored === "true") {
+        setIsCollapsed(true);
+      }
+    }
+  }, []);
 
   const navItems = [
     { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -42,60 +55,122 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
     }
   }, [user]);
 
+  const toggleSidebar = () => {
+    const newValue = !isCollapsed;
+    setIsCollapsed(newValue);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("sidebarCollapsed", String(newValue));
+    }
+  };
+
   return (
     <div className="flex min-h-screen bg-background text-foreground overflow-hidden">
       {/* Sidebar */}
       <aside 
         className={cn(
-          "fixed inset-y-0 left-0 z-50 w-64 bg-card/90 backdrop-blur-xl border-r border-border transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static",
-          isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+          "fixed inset-y-0 left-0 z-50 bg-card/90 backdrop-blur-xl border-r border-border transition-all duration-300 ease-in-out lg:translate-x-0 lg:static",
+          isCollapsed ? "w-16" : "w-64",
+          isMobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         )}
       >
         <div className="flex flex-col h-full">
-          <div className="flex items-center h-16 px-6 border-b border-border">
-            <span className="text-xl font-bold font-display tracking-tight bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
-              TaskFlow
-            </span>
-          </div>
-
-          <div className="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
-            {navItems.map((item) => (
-              <Link key={item.href} href={item.href}>
-                <div 
-                  className={cn(
-                    "flex items-center px-4 py-3 rounded-lg text-sm font-medium transition-colors cursor-pointer group",
-                    location === item.href 
-                      ? "bg-primary/10 text-primary" 
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  )}
-                >
-                  <item.icon className={cn("w-5 h-5 mr-3 transition-colors", location === item.href ? "text-primary" : "text-muted-foreground group-hover:text-foreground")} />
-                  {item.label}
-                </div>
-              </Link>
-            ))}
-          </div>
-
-          <div className="p-4 border-t border-border bg-card/50">
-            <div className="flex items-center gap-3 mb-4 px-2">
-              <Avatar className="h-9 w-9 border border-border">
-                <AvatarFallback className="bg-primary/10 text-primary text-xs font-bold">
-                  {user?.fullName?.substring(0, 2).toUpperCase() || "US"}
-                </AvatarFallback>
-              </Avatar>
-              <div className="flex flex-col overflow-hidden">
-                <span className="text-sm font-medium truncate">{user?.fullName}</span>
-                <span className="text-xs text-muted-foreground truncate">{user?.email}</span>
-              </div>
-            </div>
+          <div className="flex items-center justify-between h-16 px-4 border-b border-border">
+            {!isCollapsed && (
+              <span className="text-xl font-bold font-display tracking-tight bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
+                TaskFlow
+              </span>
+            )}
             <Button 
-              variant="outline" 
-              className="w-full justify-start text-muted-foreground hover:text-destructive hover:bg-destructive/10 hover:border-destructive/20"
-              onClick={() => logout()}
+              variant="ghost" 
+              size="icon" 
+              className="hidden lg:flex ml-auto"
+              onClick={toggleSidebar}
+              data-testid="button-toggle-sidebar"
             >
-              <LogOut className="w-4 h-4 mr-2" />
-              Sign Out
+              {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
             </Button>
+          </div>
+
+          <div className="flex-1 px-2 py-6 space-y-1 overflow-y-auto">
+            {navItems.map((item) => {
+              const navButton = (
+                <Link key={item.href} href={item.href}>
+                  <div 
+                    className={cn(
+                      "flex items-center rounded-lg text-sm font-medium transition-colors cursor-pointer group",
+                      isCollapsed ? "justify-center px-2 py-3" : "px-4 py-3",
+                      location === item.href 
+                        ? "bg-primary/10 text-primary" 
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                    )}
+                    data-testid={`nav-${item.label.toLowerCase().replace(/\s+/g, '-')}`}
+                  >
+                    <item.icon className={cn(
+                      "w-5 h-5 transition-colors", 
+                      !isCollapsed && "mr-3",
+                      location === item.href ? "text-primary" : "text-muted-foreground group-hover:text-foreground"
+                    )} />
+                    {!isCollapsed && item.label}
+                  </div>
+                </Link>
+              );
+
+              if (isCollapsed) {
+                return (
+                  <Tooltip key={item.href} delayDuration={0}>
+                    <TooltipTrigger asChild>
+                      {navButton}
+                    </TooltipTrigger>
+                    <TooltipContent side="right" className="font-medium">
+                      {item.label}
+                    </TooltipContent>
+                  </Tooltip>
+                );
+              }
+              return navButton;
+            })}
+          </div>
+
+          <div className="p-3 border-t border-border bg-card/50">
+            {!isCollapsed && (
+              <div className="flex items-center gap-3 mb-4 px-2">
+                <Avatar className="h-9 w-9 border border-border">
+                  <AvatarFallback className="bg-primary/10 text-primary text-xs font-bold">
+                    {user?.fullName?.substring(0, 2).toUpperCase() || "US"}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="flex flex-col overflow-hidden">
+                  <span className="text-sm font-medium truncate">{user?.fullName}</span>
+                  <span className="text-xs text-muted-foreground truncate">{user?.email}</span>
+                </div>
+              </div>
+            )}
+            {isCollapsed ? (
+              <Tooltip delayDuration={0}>
+                <TooltipTrigger asChild>
+                  <Button 
+                    variant="ghost" 
+                    size="icon"
+                    className="w-full text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                    onClick={() => logout()}
+                    data-testid="button-logout"
+                  >
+                    <LogOut className="w-4 h-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right">Sign Out</TooltipContent>
+              </Tooltip>
+            ) : (
+              <Button 
+                variant="outline" 
+                className="w-full justify-start text-muted-foreground hover:text-destructive hover:bg-destructive/10 hover:border-destructive/20"
+                onClick={() => logout()}
+                data-testid="button-logout"
+              >
+                <LogOut className="w-4 h-4 mr-2" />
+                Sign Out
+              </Button>
+            )}
           </div>
         </div>
       </aside>

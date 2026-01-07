@@ -10,6 +10,23 @@ interface TaskFilters {
   assignedTo?: string;
 }
 
+function getAuthHeader(): Record<string, string> {
+  const token = localStorage.getItem("token");
+  if (token) {
+    return { "Authorization": `Bearer ${token}` };
+  }
+  return {};
+}
+
+function getMutationHeaders(): Record<string, string> {
+  const token = localStorage.getItem("token");
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
 export function useTasks(filters?: TaskFilters) {
   const queryParams = new URLSearchParams();
   if (filters) {
@@ -23,13 +40,8 @@ export function useTasks(filters?: TaskFilters) {
   return useQuery({
     queryKey: [api.tasks.list.path, filters],
     queryFn: async () => {
-      const token = localStorage.getItem("token");
-      const headers: Record<string, string> = {};
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      }
       const res = await fetch(url, { 
-        headers,
+        headers: getAuthHeader(),
         credentials: "include" 
       });
       if (!res.ok) throw new Error("Failed to fetch tasks");
@@ -44,7 +56,7 @@ export function useCreateTask() {
     mutationFn: async (data: InsertTask) => {
       const res = await fetch(api.tasks.create.path, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getMutationHeaders(),
         body: JSON.stringify(data),
         credentials: "include",
       });
@@ -62,7 +74,7 @@ export function useUpdateTask() {
       const url = buildUrl(api.tasks.update.path, { id });
       const res = await fetch(url, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: getMutationHeaders(),
         body: JSON.stringify(data),
         credentials: "include",
       });
@@ -78,7 +90,11 @@ export function useDeleteTask() {
   return useMutation({
     mutationFn: async (id: number) => {
       const url = buildUrl(api.tasks.delete.path, { id });
-      const res = await fetch(url, { method: "DELETE", credentials: "include" });
+      const res = await fetch(url, { 
+        method: "DELETE", 
+        headers: getAuthHeader(),
+        credentials: "include" 
+      });
       if (!res.ok) throw new Error("Failed to delete task");
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] }),
@@ -90,14 +106,9 @@ export function useTaskComments(taskId: number) {
   return useQuery({
     queryKey: [api.comments.list.path, taskId],
     queryFn: async () => {
-      const token = localStorage.getItem("token");
-      const headers: Record<string, string> = {};
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      }
       const url = buildUrl(api.comments.list.path, { taskId });
       const res = await fetch(url, { 
-        headers,
+        headers: getAuthHeader(),
         credentials: "include" 
       });
       if (!res.ok) throw new Error("Failed to fetch comments");
@@ -111,15 +122,10 @@ export function useCreateComment() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ taskId, data }: { taskId: number, data: { commentText: string } }) => {
-      const token = localStorage.getItem("token");
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      }
       const url = buildUrl(api.comments.create.path, { taskId });
       const res = await fetch(url, {
         method: "POST",
-        headers,
+        headers: getMutationHeaders(),
         body: JSON.stringify(data),
         credentials: "include",
       });
