@@ -471,12 +471,24 @@ export async function registerRoutes(
   });
 
   // Download attachment
-  app.get("/api/attachments/:id/download", authenticateToken, async (req, res) => {
-    const id = Number(req.params.id);
-    const attachment = await storage.getAttachment(id);
-    if (!attachment) return res.status(404).json({ message: "Attachment not found" });
-    
-    res.download(attachment.storagePath, attachment.fileName);
+  app.get("/api/attachments/:id/download", async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const token = (req.query.token as string) || (req.headers['authorization']?.split(' ')[1]);
+      
+      if (!token) return res.status(401).json({ message: "No token provided" });
+      
+      // Verify token
+      const decoded: any = jwt.verify(token, JWT_SECRET);
+      if (!decoded) return res.status(403).json({ message: "Invalid token" });
+
+      const attachment = await storage.getAttachment(id);
+      if (!attachment) return res.status(404).json({ message: "Attachment not found" });
+      
+      res.download(attachment.storagePath, attachment.fileName);
+    } catch (e) {
+      res.status(401).json({ message: "Unauthorized or download error" });
+    }
   });
 
   // Delete attachment

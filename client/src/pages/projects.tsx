@@ -414,31 +414,18 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
     });
   };
 
-  const handleDownload = async (attachmentId: number, fileName: string) => {
-    try {
-      const token = localStorage.getItem("token");
-      const response = await fetch(`/api/attachments/${attachmentId}/download`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
-      });
-      
-      if (!response.ok) {
-        throw new Error('Download failed');
-      }
-      
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      toast({ title: "Download failed", variant: "destructive" });
-    }
+  const handleDownload = (attachmentId: number, fileName: string) => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    
+    // Direct browser download is instant as it doesn't wait to buffer the whole file into memory/blob
+    const url = `/api/attachments/${attachmentId}/download?token=${token}`;
+    const link = document.createElement('a');
+    link.href = url;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   return (
