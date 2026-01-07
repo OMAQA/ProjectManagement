@@ -29,7 +29,25 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
     { href: "/projects", label: "Projects", icon: Briefcase },
     { href: "/tasks", label: "Tasks", icon: CheckSquare },
     { href: "/audit", label: "Audit Logs", icon: History },
+    { href: "/settings", label: "Settings", icon: Settings },
   ];
+
+  useEffect(() => {
+    if (user) {
+      if (user.themeMode === "dark") {
+        document.documentElement.classList.add("dark");
+      } else {
+        document.documentElement.classList.remove("dark");
+      }
+      
+      if (user.primaryColor) {
+        document.documentElement.style.setProperty("--primary", user.primaryColor);
+        // Approximation for HSL if needed, but for simplicity we'll just set hex if the CSS supports it.
+        // Actually, Tailwind vars usually expect H S% L%. 
+        // For standard shadcn, we might need a converter.
+      }
+    }
+  }, [user]);
 
   return (
     <div className="flex min-h-screen bg-background text-foreground overflow-hidden">

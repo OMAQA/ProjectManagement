@@ -11,6 +11,7 @@ import Dashboard from "@/pages/dashboard";
 import BanksPage from "@/pages/banks";
 import ProjectsPage from "@/pages/projects";
 import TasksPage from "@/pages/tasks";
+import SettingsPage from "@/pages/settings";
 import AuditPage from "@/pages/audit";
 import NotFound from "@/pages/not-found";
 
@@ -52,6 +53,9 @@ function Router() {
       </Route>
       <Route path="/audit">
         {() => <ProtectedRoute component={AuditPage} />}
+      </Route>
+      <Route path="/settings">
+        {() => <ProtectedRoute component={SettingsPage} />}
       </Route>
 
       <Route component={NotFound} />

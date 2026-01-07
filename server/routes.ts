@@ -144,6 +144,12 @@ export async function registerRoutes(
     res.json(users);
   });
 
+  app.patch("/api/users/settings", authenticateToken, async (req, res) => {
+    // @ts-ignore
+    const updated = await storage.updateUserSettings(req.user.userId, req.body);
+    res.json(updated);
+  });
+
   // Banks
   app.get(api.banks.list.path, authenticateToken, async (req, res) => {
     const page = Number(req.query.page) || 1;

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "wouter";
 import { useProjects, useCreateProject, useUpdateProject, useDeleteProject } from "@/hooks/use-projects";
 import { useBanks } from "@/hooks/use-banks";
 import { LayoutShell } from "@/components/layout-shell";
@@ -23,7 +24,12 @@ const projectSchema = z.object({
 });
 
 export default function ProjectsPage() {
-  const { data, isLoading } = useProjects();
+  const [filters, setFilters] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    const bankId = params.get("bankId");
+    return { bankId: bankId ? Number(bankId) : undefined };
+  });
+  const { data, isLoading } = useProjects(filters.bankId);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
 
@@ -58,11 +64,15 @@ export default function ProjectsPage() {
             <TableBody>
               {data?.data.map((project) => (
                 <TableRow key={project.projId} className="hover:bg-muted/30 transition-colors">
-                  <TableCell className="font-medium flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-accent/10 flex items-center justify-center text-accent-foreground">
-                      <Briefcase className="w-4 h-4" />
-                    </div>
-                    {project.projectName}
+                  <TableCell className="font-medium">
+                    <Link href={`/tasks?projectId=${project.projId}`}>
+                      <div className="flex items-center gap-3 cursor-pointer hover:text-primary transition-colors">
+                        <div className="w-8 h-8 rounded-lg bg-accent/10 flex items-center justify-center text-accent-foreground">
+                          <Briefcase className="w-4 h-4" />
+                        </div>
+                        {project.projectName}
+                      </div>
+                    </Link>
                   </TableCell>
                   <TableCell>{project.bankName}</TableCell>
                   <TableCell>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "wouter";
 import { useBanks, useCreateBank, useUpdateBank, useDeleteBank } from "@/hooks/use-banks";
 import { LayoutShell } from "@/components/layout-shell";
 import { Button } from "@/components/ui/button";
@@ -54,11 +55,15 @@ export default function BanksPage() {
             <TableBody>
               {data?.data.map((bank) => (
                 <TableRow key={bank.bankId} className="hover:bg-muted/30 transition-colors">
-                  <TableCell className="font-medium flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary">
-                      <Building2 className="w-4 h-4" />
-                    </div>
-                    {bank.bankName}
+                  <TableCell className="font-medium">
+                    <Link href={`/projects?bankId=${bank.bankId}`}>
+                      <div className="flex items-center gap-3 cursor-pointer hover:text-primary transition-colors">
+                        <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary">
+                          <Building2 className="w-4 h-4" />
+                        </div>
+                        {bank.bankName}
+                      </div>
+                    </Link>
                   </TableCell>
                   <TableCell className="text-center">
                     <span className="px-2 py-1 rounded-md bg-secondary text-xs font-semibold">{bank.projectsCount}</span>

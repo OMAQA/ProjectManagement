@@ -16,6 +16,9 @@ export const users = pgTable("users", {
   authSource: varchar("auth_source", { length: 20 }).notNull(), // 'LOCAL' | 'LDAP'
   passwordHash: varchar("password_hash", { length: 255 }), // NULL for LDAP
   isActive: boolean("is_active").notNull().default(true),
+  primaryColor: varchar("primary_color", { length: 20 }).default("#3b82f6"),
+  secondaryColor: varchar("secondary_color", { length: 20 }).default("#6366f1"),
+  themeMode: varchar("theme_mode", { length: 10 }).default("light"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   lastLoginAt: timestamp("last_login_at"),
 });

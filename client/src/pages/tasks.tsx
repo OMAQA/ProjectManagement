@@ -40,7 +40,15 @@ interface TaskFilters {
 }
 
 export default function TasksPage() {
-  const [filters, setFilters] = useState<TaskFilters>({});
+  const [filters, setFilters] = useState<TaskFilters>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const projectId = params.get("projectId");
+    const bankId = params.get("bankId");
+    return {
+      projectId: projectId || undefined,
+      bankId: bankId || undefined
+    };
+  });
   const { data, isLoading } = useTasks(filters);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);

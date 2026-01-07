@@ -13,6 +13,7 @@ export interface IStorage {
   getUserByEmail(email: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
   getUsers(): Promise<User[]>;
+  updateUserSettings(id: number, settings: { primaryColor?: string; secondaryColor?: string; themeMode?: string }): Promise<User | undefined>;
 
   // Banks
   getBanks(page: number, limit: number): Promise<{ data: BankWithCounts[]; total: number }>;
@@ -66,6 +67,11 @@ export class DatabaseStorage implements IStorage {
 
   async getUsers(): Promise<User[]> {
     return db.select().from(users).where(eq(users.isActive, true));
+  }
+
+  async updateUserSettings(id: number, settings: { primaryColor?: string; secondaryColor?: string; themeMode?: string }): Promise<User | undefined> {
+    const [updated] = await db.update(users).set(settings).where(eq(users.userId, id)).returning();
+    return updated;
   }
 
   // Banks
