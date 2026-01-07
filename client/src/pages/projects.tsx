@@ -125,13 +125,12 @@ export default function ProjectsPage() {
                   <TableCell className="text-center">
                     <Button 
                       variant="ghost" 
-                      size="sm" 
-                      className="px-2 py-0 h-7 gap-1.5 hover:bg-primary/5 text-primary"
+                      size="icon" 
+                      className="h-8 w-8 text-primary"
                       onClick={() => setAttachmentsProjectId(project.projId)}
                       data-testid={`button-attachments-${project.projId}`}
                     >
-                      <Paperclip className="w-3.5 h-3.5" />
-                      View
+                      <Paperclip className="w-4 h-4" />
                     </Button>
                   </TableCell>
                   <TableCell className="text-right">

@@ -25,8 +25,10 @@ const ALLOWED_FILE_TYPES = [
   'image/png',
   'image/jpeg',
   'image/jpg',
-  'image/webp'
+  'image/webp',
+  'application/octet-stream' // Some browsers/clients send this for unknown types
 ];
+const ALLOWED_EXTENSIONS = ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.png', '.jpg', '.jpeg', '.webp'];
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
 const uploadDir = path.join(process.cwd(), 'uploads');
@@ -48,7 +50,11 @@ const upload = multer({
   storage: multerStorage,
   limits: { fileSize: MAX_FILE_SIZE },
   fileFilter: (req, file, cb) => {
-    if (ALLOWED_FILE_TYPES.includes(file.mimetype)) {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const isAllowedMime = ALLOWED_FILE_TYPES.includes(file.mimetype);
+    const isAllowedExt = ALLOWED_EXTENSIONS.includes(ext);
+    
+    if (isAllowedMime || isAllowedExt) {
       cb(null, true);
     } else {
       cb(new Error('Invalid file type. Allowed: PDF, Word, Excel, PNG, JPG, JPEG, WEBP'));
@@ -444,10 +450,11 @@ export async function registerRoutes(
 
       res.status(201).json(uploadedAttachments);
     } catch (e: any) {
-      if (e.message.includes('Invalid file type')) {
+      console.error("Attachment upload error:", e);
+      if (e.message?.includes('Invalid file type')) {
         return res.status(400).json({ message: e.message });
       }
-      res.status(400).json({ message: "Error uploading files" });
+      res.status(400).json({ message: e.message || "Error uploading files" });
     }
   });
 
