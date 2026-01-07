@@ -5,7 +5,16 @@ export function useDashboardStats() {
   return useQuery({
     queryKey: [api.dashboard.stats.path],
     queryFn: async () => {
-      const res = await fetch(api.dashboard.stats.path, { credentials: "include" });
+      const token = localStorage.getItem("token");
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+
+      const res = await fetch(api.dashboard.stats.path, { 
+        headers,
+        credentials: "include" 
+      });
       if (!res.ok) throw new Error("Failed to fetch dashboard stats");
       return api.dashboard.stats.responses[200].parse(await res.json());
     },

@@ -23,7 +23,15 @@ export function useTasks(filters?: TaskFilters) {
   return useQuery({
     queryKey: [api.tasks.list.path, filters],
     queryFn: async () => {
-      const res = await fetch(url, { credentials: "include" });
+      const token = localStorage.getItem("token");
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const res = await fetch(url, { 
+        headers,
+        credentials: "include" 
+      });
       if (!res.ok) throw new Error("Failed to fetch tasks");
       return api.tasks.list.responses[200].parse(await res.json());
     },
@@ -82,8 +90,16 @@ export function useTaskComments(taskId: number) {
   return useQuery({
     queryKey: [api.comments.list.path, taskId],
     queryFn: async () => {
+      const token = localStorage.getItem("token");
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
       const url = buildUrl(api.comments.list.path, { taskId });
-      const res = await fetch(url, { credentials: "include" });
+      const res = await fetch(url, { 
+        headers,
+        credentials: "include" 
+      });
       if (!res.ok) throw new Error("Failed to fetch comments");
       return api.comments.list.responses[200].parse(await res.json());
     },
@@ -95,10 +111,15 @@ export function useCreateComment() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ taskId, data }: { taskId: number, data: { commentText: string } }) => {
+      const token = localStorage.getItem("token");
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
       const url = buildUrl(api.comments.create.path, { taskId });
       const res = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(data),
         credentials: "include",
       });

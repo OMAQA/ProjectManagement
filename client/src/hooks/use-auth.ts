@@ -56,8 +56,10 @@ export function useLogin() {
       return api.auth.login.responses[200].parse(await res.json());
     },
     onSuccess: (data) => {
-      localStorage.setItem("token", data.token); // Store token if needed, though usually cookies are better
+      localStorage.setItem("token", data.token);
       queryClient.setQueryData([api.auth.me.path], data.user);
+      // Hard redirect to clear state
+      window.location.replace("/");
     },
   });
 }

@@ -7,7 +7,15 @@ export function useBanks(params?: { page?: number, limit?: number }) {
   return useQuery({
     queryKey: [api.banks.list.path, params],
     queryFn: async () => {
-      const res = await fetch(api.banks.list.path + queryString, { credentials: "include" });
+      const token = localStorage.getItem("token");
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const res = await fetch(api.banks.list.path + queryString, { 
+        headers,
+        credentials: "include" 
+      });
       if (!res.ok) throw new Error("Failed to fetch banks");
       return api.banks.list.responses[200].parse(await res.json());
     },

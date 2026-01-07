@@ -41,7 +41,6 @@ export default function LoginPage() {
 
   const onLogin = (data: z.infer<typeof loginSchema>) => {
     login(data, {
-      onSuccess: () => window.location.href = "/",
       onError: (err) => toast({ title: "Login failed", description: err.message, variant: "destructive" }),
     });
   };
