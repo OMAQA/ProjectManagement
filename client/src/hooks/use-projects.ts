@@ -75,7 +75,10 @@ export function useCreateProject() {
         throw error;
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.projects.list.path] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] });
+    },
   });
 }
 
@@ -111,7 +114,10 @@ export function useUpdateProject() {
         throw error;
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.projects.list.path] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] });
+    },
   });
 }
 

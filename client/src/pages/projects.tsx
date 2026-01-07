@@ -5,7 +5,7 @@ import { useBanks } from "@/hooks/use-banks";
 import { LayoutShell } from "@/components/layout-shell";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -263,22 +263,48 @@ function ProjectDialog({ open, onOpenChange, initialData }: { open: boolean, onO
 function DeleteProjectButton({ id }: { id: number }) {
   const { mutate, isPending } = useDeleteProject();
   const { toast } = useToast();
+  const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <Button 
-      variant="ghost" 
-      size="icon" 
-      disabled={isPending}
-      onClick={() => {
-        if (confirm("Are you sure? This will delete all tasks in this project.")) {
-          mutate(id, {
-            onSuccess: () => toast({ title: "Project deleted" }),
-            onError: (err) => toast({ title: "Delete Failed", description: err.message, variant: "destructive" })
-          });
-        }
-      }}
-    >
-      <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive" />
-    </Button>
+    <>
+      <Button 
+        variant="ghost" 
+        size="icon" 
+        disabled={isPending}
+        onClick={() => setIsOpen(true)}
+      >
+        <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive" />
+      </Button>
+
+      <Dialog open={isOpen} onOpenChange={setIsOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Project</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete this project? This action cannot be undone and all tasks associated with this project will also be deleted.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-4">
+            <Button variant="outline" onClick={() => setIsOpen(false)}>Cancel</Button>
+            <Button 
+              variant="destructive" 
+              onClick={() => {
+                mutate(id, {
+                  onSuccess: () => {
+                    toast({ title: "Project deleted" });
+                    setIsOpen(false);
+                  },
+                  onError: (err) => toast({ title: "Delete Failed", description: err.message, variant: "destructive" })
+                });
+              }}
+              disabled={isPending}
+            >
+              {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Delete Project
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
