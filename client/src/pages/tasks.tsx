@@ -179,26 +179,27 @@ export default function TasksPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-border/50">
+        <div className="pt-4 border-t border-border/50">
           <div className="space-y-2">
-            <Label className="text-xs">Client Release Date (From)</Label>
-            <Input 
-              type="date" 
-              className="h-9" 
-              value={filters.releaseStartDate || ""} 
-              onChange={(e) => handleFilterChange("releaseStartDate", e.target.value)}
-              data-testid="input-filter-release-start"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label className="text-xs">Client Release Date (To)</Label>
-            <Input 
-              type="date" 
-              className="h-9" 
-              value={filters.releaseEndDate || ""} 
-              onChange={(e) => handleFilterChange("releaseEndDate", e.target.value)}
-              data-testid="input-filter-release-end"
-            />
+            <Label className="text-xs">Client Release Date</Label>
+            <div className="grid grid-cols-2 gap-4">
+              <Input 
+                type="date" 
+                className="h-9" 
+                placeholder="From"
+                value={filters.releaseStartDate || ""} 
+                onChange={(e) => handleFilterChange("releaseStartDate", e.target.value)}
+                data-testid="input-filter-release-start"
+              />
+              <Input 
+                type="date" 
+                className="h-9" 
+                placeholder="To"
+                value={filters.releaseEndDate || ""} 
+                onChange={(e) => handleFilterChange("releaseEndDate", e.target.value)}
+                data-testid="input-filter-release-end"
+              />
+            </div>
           </div>
         </div>
       </div>
