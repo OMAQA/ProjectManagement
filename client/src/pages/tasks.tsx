@@ -158,6 +158,7 @@ export default function TasksPage() {
               <SelectTrigger className="h-9" data-testid="select-filter-assigned"><SelectValue placeholder="All Users" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Users</SelectItem>
+                <SelectItem value="unassigned">Unassigned</SelectItem>
                 {users?.map(user => (
                   <SelectItem key={user.userId} value={user.email}>{user.fullName}</SelectItem>
                 ))}
@@ -191,6 +192,7 @@ export default function TasksPage() {
                 <TableHead>Status</TableHead>
                 <TableHead>Priority</TableHead>
                 <TableHead>App Released</TableHead>
+                <TableHead>Client Release Date</TableHead>
                 <TableHead>Comments</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -233,6 +235,9 @@ export default function TasksPage() {
                       </div>
                     ) : "-"}
                   </TableCell>
+                  <TableCell className="text-sm">
+                    {task.releaseDate ? format(new Date(task.releaseDate), 'MMM d, yyyy') : "-"}
+                  </TableCell>
                   <TableCell>
                     <Button 
                       variant="ghost" 
@@ -257,7 +262,7 @@ export default function TasksPage() {
               ))}
               {data?.data.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={9} className="h-32 text-center text-muted-foreground">
+                  <TableCell colSpan={10} className="h-32 text-center text-muted-foreground">
                     No tasks found. Time to get to work!
                   </TableCell>
                 </TableRow>

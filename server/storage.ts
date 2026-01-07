@@ -232,7 +232,13 @@ export class DatabaseStorage implements IStorage {
     if (filters.status) conditions.push(eq(tasks.taskStatus, filters.status));
     if (filters.projectId) conditions.push(eq(tasks.projectId, Number(filters.projectId)));
     if (filters.bankId) conditions.push(eq(projects.bankId, Number(filters.bankId)));
-    if (filters.assignedTo) conditions.push(ilike(tasks.assignedTo, `%${filters.assignedTo}%`));
+    if (filters.assignedTo) {
+      if (filters.assignedTo === "unassigned") {
+        conditions.push(sql`${tasks.assignedTo} IS NULL OR ${tasks.assignedTo} = ''`);
+      } else {
+        conditions.push(ilike(tasks.assignedTo, `%${filters.assignedTo}%`));
+      }
+    }
     
     // Dates
     if (filters.startDate) conditions.push(gte(tasks.startDate, filters.startDate));
