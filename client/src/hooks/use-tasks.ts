@@ -81,7 +81,12 @@ export function useCreateTask() {
         throw error;
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.dashboard.stats.path] });
+      queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.banks.list.path] });
+    },
   });
 }
 
@@ -107,7 +112,12 @@ export function useUpdateTask() {
         throw error;
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.dashboard.stats.path] });
+      queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.banks.list.path] });
+    },
   });
 }
 
@@ -130,7 +140,12 @@ export function useDeleteTask() {
         throw error;
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.dashboard.stats.path] });
+      queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.banks.list.path] });
+    },
   });
 }
 
