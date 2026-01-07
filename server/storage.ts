@@ -240,6 +240,10 @@ export class DatabaseStorage implements IStorage {
       }
     }
     
+    // Release Date range
+    if (filters.releaseStartDate) conditions.push(gte(tasks.releaseDate, filters.releaseStartDate));
+    if (filters.releaseEndDate) conditions.push(lte(tasks.releaseDate, filters.releaseEndDate));
+    
     // Dates
     if (filters.startDate) conditions.push(gte(tasks.startDate, filters.startDate));
     if (filters.endDate) conditions.push(lte(tasks.dueDate, filters.endDate));

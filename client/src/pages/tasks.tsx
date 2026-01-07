@@ -39,6 +39,8 @@ interface TaskFilters {
   projectId?: string;
   bankId?: string;
   assignedTo?: string;
+  releaseStartDate?: string;
+  releaseEndDate?: string;
 }
 
 export default function TasksPage() {
@@ -66,7 +68,7 @@ export default function TasksPage() {
   });
 
   const handleFilterChange = (key: keyof TaskFilters, value: string) => {
-    setFilters(prev => ({ ...prev, [key]: value === "all" ? undefined : value }));
+    setFilters(prev => ({ ...prev, [key]: value === "" || value === "all" ? undefined : value }));
   };
 
   const getPriorityColor = (p: string) => {
@@ -100,7 +102,7 @@ export default function TasksPage() {
         </Button>
       </div>
 
-      <div className="glass-card rounded-xl p-6 border border-border/50 shadow-sm space-y-4">
+      <div className="glass-card rounded-xl p-6 border border-border/50 shadow-sm space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
           <div className="space-y-2">
             <Label className="text-xs">Priority</Label>
@@ -174,6 +176,29 @@ export default function TasksPage() {
             >
               Clear Filters
             </Button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-border/50">
+          <div className="space-y-2">
+            <Label className="text-xs">Client Release Date (From)</Label>
+            <Input 
+              type="date" 
+              className="h-9" 
+              value={filters.releaseStartDate || ""} 
+              onChange={(e) => handleFilterChange("releaseStartDate", e.target.value)}
+              data-testid="input-filter-release-start"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label className="text-xs">Client Release Date (To)</Label>
+            <Input 
+              type="date" 
+              className="h-9" 
+              value={filters.releaseEndDate || ""} 
+              onChange={(e) => handleFilterChange("releaseEndDate", e.target.value)}
+              data-testid="input-filter-release-end"
+            />
           </div>
         </div>
       </div>
@@ -461,6 +486,13 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
               <div className="space-y-2">
                 <Label>App Released Date</Label>
                 <Input type="date" {...form.register("releaseDate")} data-testid="input-release-date" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Client Release Date</Label>
+                <Input type="date" {...form.register("releaseDate")} data-testid="input-client-release-date" />
               </div>
             </div>
 
