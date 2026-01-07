@@ -9,7 +9,7 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Pencil, Trash2, Loader2, Building2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, Building2, ExternalLink } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -17,12 +17,13 @@ import { z } from "zod";
 
 const bankSchema = z.object({
   bankName: z.string().min(1, "Bank name is required"),
+  bugTrackerUrl: z.string().url("Must be a valid URL").optional().nullable().or(z.literal("")),
 });
 
 export default function BanksPage() {
   const { data, isLoading } = useBanks();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [editingBank, setEditingBank] = useState<{ id: number; name: string } | null>(null);
+  const [editingBank, setEditingBank] = useState<{ id: number; name: string; bugTrackerUrl?: string | null } | null>(null);
 
   return (
     <LayoutShell>
@@ -45,6 +46,7 @@ export default function BanksPage() {
             <TableHeader className="bg-muted/50">
               <TableRow>
                 <TableHead>Bank Name</TableHead>
+                <TableHead className="text-center">Bug Tracker</TableHead>
                 <TableHead className="text-center">Projects</TableHead>
                 <TableHead className="text-center">Tasks</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -64,6 +66,21 @@ export default function BanksPage() {
                     </Link>
                   </TableCell>
                   <TableCell className="text-center">
+                    {bank.bugTrackerUrl ? (
+                      <a 
+                        href={bank.bugTrackerUrl} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-md hover:bg-muted transition-colors text-primary"
+                        data-testid={`link-bug-tracker-${bank.bankId}`}
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                      </a>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-center">
                     <span className="px-2 py-1 rounded-md bg-secondary text-xs font-semibold">{bank.projectsCount}</span>
                   </TableCell>
                   <TableCell className="text-center">
@@ -71,7 +88,7 @@ export default function BanksPage() {
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-2">
-                      <Button variant="ghost" size="icon" onClick={() => { setEditingBank({ id: bank.bankId, name: bank.bankName }); setIsDialogOpen(true); }}>
+                      <Button variant="ghost" size="icon" onClick={() => { setEditingBank({ id: bank.bankId, name: bank.bankName, bugTrackerUrl: bank.bugTrackerUrl }); setIsDialogOpen(true); }}>
                         <Pencil className="w-4 h-4 text-muted-foreground hover:text-primary" />
                       </Button>
                       <DeleteBankButton id={bank.bankId} />
@@ -100,15 +117,15 @@ export default function BanksPage() {
   );
 }
 
-function BankDialog({ open, onOpenChange, initialData }: { open: boolean, onOpenChange: (open: boolean) => void, initialData: { id: number, name: string } | null }) {
+function BankDialog({ open, onOpenChange, initialData }: { open: boolean, onOpenChange: (open: boolean) => void, initialData: { id: number, name: string, bugTrackerUrl?: string | null } | null }) {
   const { toast } = useToast();
   const createMutation = useCreateBank();
   const updateMutation = useUpdateBank();
   
   const form = useForm<z.infer<typeof bankSchema>>({
     resolver: zodResolver(bankSchema),
-    defaultValues: { bankName: "" },
-    values: initialData ? { bankName: initialData.name } : undefined,
+    defaultValues: { bankName: "", bugTrackerUrl: "" },
+    values: initialData ? { bankName: initialData.name, bugTrackerUrl: initialData.bugTrackerUrl || "" } : undefined,
   });
 
   const onSubmit = (data: z.infer<typeof bankSchema>) => {
@@ -140,8 +157,13 @@ function BankDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 pt-4">
           <div className="space-y-2">
             <Label>Bank Name</Label>
-            <Input {...form.register("bankName")} placeholder="e.g. Chase Bank" />
+            <Input {...form.register("bankName")} placeholder="e.g. Chase Bank" data-testid="input-bank-name" />
             {form.formState.errors.bankName && <p className="text-xs text-destructive">{form.formState.errors.bankName.message}</p>}
+          </div>
+          <div className="space-y-2">
+            <Label>Bug Tracker URL</Label>
+            <Input {...form.register("bugTrackerUrl")} placeholder="https://bugs.example.com" data-testid="input-bug-tracker-url" />
+            {form.formState.errors.bugTrackerUrl && <p className="text-xs text-destructive">{form.formState.errors.bugTrackerUrl.message}</p>}
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>

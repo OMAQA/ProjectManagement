@@ -27,6 +27,7 @@ export const users = pgTable("users", {
 export const banks = pgTable("banks", {
   bankId: serial("bank_id").primaryKey(),
   bankName: varchar("bank_name", { length: 100 }).notNull().unique(),
+  bugTrackerUrl: varchar("bug_tracker_url", { length: 500 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -108,7 +109,9 @@ export const taskCommentsRelations = relations(taskComments, ({ one }) => ({
 // ZOD SCHEMAS
 // ==========================================
 export const insertUserSchema = createInsertSchema(users).omit({ userId: true, createdAt: true, lastLoginAt: true });
-export const insertBankSchema = createInsertSchema(banks).omit({ bankId: true, createdAt: true });
+export const insertBankSchema = createInsertSchema(banks).omit({ bankId: true, createdAt: true }).extend({
+  bugTrackerUrl: z.string().url("Must be a valid URL").optional().nullable().or(z.literal("")),
+});
 export const insertProjectSchema = createInsertSchema(projects).omit({ projId: true, createdAt: true });
 export const insertTaskSchema = createInsertSchema(tasks).omit({ taskId: true, createdAt: true, updatedAt: true });
 export const insertCommentSchema = createInsertSchema(taskComments).omit({ commentId: true, createdAt: true });
