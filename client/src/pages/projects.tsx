@@ -340,6 +340,7 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
   const deleteMutation = useDeleteAttachment();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
 
   const getFileIcon = (fileType: string) => {
     if (fileType.includes('image')) return <Image className="w-4 h-4" />;
@@ -356,7 +357,7 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
   const validateFiles = (files: File[]): string | null => {
     for (const file of files) {
       const ext = file.name.split('.').pop()?.toLowerCase();
-      if (!ext || !ALLOWED_EXTENSIONS.includes(ext)) {
+      if (!ext || !ALLOWED_EXTENSIONS.includes('.' + ext)) {
         return `Invalid file type: ${file.name}. Allowed: PDF, Word, Excel, PNG, JPG, JPEG, WEBP`;
       }
       if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
@@ -377,12 +378,23 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
       return;
     }
 
+    // Simulate progress
+    setUploadProgress(10);
+    const interval = setInterval(() => {
+      setUploadProgress(prev => (prev < 90 ? prev + 10 : prev));
+    }, 200);
+
     uploadMutation.mutate({ projectId, files }, {
       onSuccess: () => {
+        clearInterval(interval);
+        setUploadProgress(100);
+        setTimeout(() => setUploadProgress(0), 1000);
         toast({ title: "Files uploaded successfully" });
         if (fileInputRef.current) fileInputRef.current.value = '';
       },
       onError: (err) => {
+        clearInterval(interval);
+        setUploadProgress(0);
         toast({ title: "Upload failed", description: err.message, variant: "destructive" });
       }
     });
@@ -429,89 +441,105 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
 
   return (
     <Dialog open={!!projectId} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
+      <DialogContent className="max-w-lg min-h-[400px] flex flex-col">
+        <DialogHeader className="flex-none">
           <DialogTitle>Project Attachments</DialogTitle>
           <DialogDescription>
             Upload and manage files for this project.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 pt-4">
-          <div className="flex flex-col gap-2">
+        <div className="space-y-4 pt-4 flex-1 flex flex-col overflow-hidden">
+          <div className="flex flex-col gap-2 flex-none">
             <Label>Upload Files</Label>
-            <div className="flex items-center gap-2">
-              <Input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
-                onChange={handleFileSelect}
-                className="flex-1"
-                disabled={uploadMutation.isPending}
-                data-testid="input-file-upload"
-              />
-              {uploadMutation.isPending && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Uploading...</span>
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2 h-10">
+                <Input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
+                  onChange={handleFileSelect}
+                  className="flex-1 h-9"
+                  disabled={uploadMutation.isPending}
+                  data-testid="input-file-upload"
+                />
+              </div>
+              
+              {uploadProgress > 0 && (
+                <div className="w-full space-y-1 mt-1">
+                  <div className="flex justify-between text-[10px] font-medium text-muted-foreground">
+                    <span>{uploadProgress === 100 ? 'Complete' : 'Uploading...'}</span>
+                    <span>{uploadProgress}%</span>
+                  </div>
+                  <div className="h-1.5 w-full bg-secondary rounded-full overflow-hidden">
+                    <div 
+                      className="h-full bg-primary transition-all duration-300 ease-in-out" 
+                      style={{ width: `${uploadProgress}%` }}
+                    />
+                  </div>
                 </div>
               )}
             </div>
-            <p className="text-xs text-muted-foreground">
+            
+            <p className="text-[11px] text-muted-foreground leading-tight">
               Allowed: PDF, Word, Excel, PNG, JPG, JPEG, WEBP. Max 10MB per file.
             </p>
             {validationError && (
-              <div className="flex items-center gap-2 text-sm text-destructive">
-                <AlertCircle className="w-4 h-4" />
+              <div className="flex items-center gap-2 text-[11px] text-destructive font-medium">
+                <AlertCircle className="w-3.5 h-3.5" />
                 {validationError}
               </div>
             )}
           </div>
 
-          <div className="border-t pt-4">
-            <Label className="mb-2 block">Existing Attachments</Label>
+          <div className="border-t pt-4 flex-1 flex flex-col overflow-hidden">
+            <Label className="mb-2 block flex-none">Existing Attachments</Label>
             {isLoading ? (
-              <div className="flex justify-center py-4">
-                <Loader2 className="animate-spin text-primary" />
+              <div className="flex justify-center items-center py-8 flex-1">
+                <Loader2 className="w-6 h-6 animate-spin text-primary/60" />
               </div>
             ) : attachments && attachments.length > 0 ? (
-              <ScrollArea className="h-[200px]">
-                <div className="space-y-2">
+              <ScrollArea className="flex-1 pr-3">
+                <div className="space-y-2 pb-2">
                   {attachments.map((attachment) => (
                     <div 
                       key={attachment.attachmentId} 
-                      className="flex items-center justify-between p-2 rounded-md bg-muted/50 hover:bg-muted transition-colors"
+                      className="flex items-start justify-between p-2.5 rounded-md bg-muted/30 hover:bg-muted/50 border border-transparent hover:border-border/50 transition-all gap-3 group"
                       data-testid={`attachment-${attachment.attachmentId}`}
                     >
-                      <div className="flex items-center gap-2 flex-1 min-w-0">
-                        {getFileIcon(attachment.fileType)}
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium truncate">{attachment.fileName}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {formatFileSize(attachment.fileSize)} - {format(new Date(attachment.uploadedAt), 'MMM d, yyyy')}
+                      <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                        <div className="mt-0.5 p-1.5 rounded bg-background border border-border/50 text-muted-foreground group-hover:text-primary transition-colors flex-none">
+                          {getFileIcon(attachment.fileType)}
+                        </div>
+                        <div className="flex-1 min-w-0 py-0.5">
+                          <p className="text-sm font-medium break-words leading-snug overflow-hidden">
+                            {attachment.fileName}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5 font-medium opacity-80">
+                            {formatFileSize(attachment.fileSize)} • {format(new Date(attachment.uploadedAt), 'MMM d, yyyy')}
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1 flex-none self-center">
                         <Button 
                           variant="ghost" 
                           size="icon" 
-                          className="h-7 w-7"
+                          className="h-8 w-8 hover:bg-background hover:text-primary border border-transparent hover:border-border/50"
                           onClick={() => handleDownload(attachment.attachmentId, attachment.fileName)}
                           data-testid={`button-download-${attachment.attachmentId}`}
                         >
-                          <Download className="w-3.5 h-3.5" />
+                          <Download className="w-4 h-4" />
                         </Button>
                         <Button 
                           variant="ghost" 
                           size="icon" 
-                          className="h-7 w-7 text-destructive hover:text-destructive"
+                          className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/5 border border-transparent hover:border-destructive/20"
                           onClick={() => handleDelete(attachment.attachmentId)}
                           disabled={deleteMutation.isPending}
                           data-testid={`button-delete-${attachment.attachmentId}`}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </Button>
                       </div>
                     </div>
@@ -519,15 +547,18 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
                 </div>
               </ScrollArea>
             ) : (
-              <p className="text-sm text-muted-foreground text-center py-4">
-                No attachments yet. Upload files above.
-              </p>
+              <div className="flex flex-col items-center justify-center py-10 flex-1 text-center opacity-60">
+                <Paperclip className="w-8 h-8 mb-2 text-muted-foreground/40" />
+                <p className="text-sm text-muted-foreground">
+                  No attachments yet.
+                </p>
+              </div>
             )}
           </div>
         </div>
 
-        <DialogFooter className="mt-4">
-          <Button variant="outline" onClick={onClose}>Close</Button>
+        <DialogFooter className="mt-4 flex-none border-t pt-4">
+          <Button variant="outline" onClick={onClose} className="w-full sm:w-auto">Close</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
