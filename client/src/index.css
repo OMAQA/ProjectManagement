@@ -18,7 +18,7 @@
   --popover: 0 0% 100%;
   --popover-foreground: 222 47% 11%;
  
-  --primary: 243 75% 59%;       /* Vibrant Indigo */
+  --primary: 243 75% 59%;
   --primary-foreground: 210 40% 98%;
  
   --secondary: 210 40% 96%;
@@ -27,7 +27,7 @@
   --muted: 210 40% 96%;
   --muted-foreground: 215 16% 47%;
  
-  --accent: 172 66% 50%;        /* Teal Accent */
+  --accent: 172 66% 50%;
   --accent-foreground: 222 47% 11%;
  
   --destructive: 0 84% 60%;
