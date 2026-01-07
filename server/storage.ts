@@ -84,6 +84,7 @@ export class DatabaseStorage implements IStorage {
     const data = await db.select({
       bankId: banks.bankId,
       bankName: banks.bankName,
+      bugTrackerUrl: banks.bugTrackerUrl,
       createdAt: banks.createdAt,
       projectsCount: count(projects.projId),
       // tasksCount is harder with single group by. Let's do projects count here.
