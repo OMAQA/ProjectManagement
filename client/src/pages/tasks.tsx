@@ -221,7 +221,8 @@ export default function TasksPage() {
                 <TableHead>Assigned To</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Priority</TableHead>
-                <TableHead>App Released</TableHead>
+                <TableHead>Start Date</TableHead>
+                <TableHead>App Received</TableHead>
                 <TableHead>Client Release Date</TableHead>
                 <TableHead>Comments</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -256,6 +257,9 @@ export default function TasksPage() {
                     <Badge variant="outline" className={getPriorityColor(task.priority as string)}>
                       {task.priority}
                     </Badge>
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {task.startDate ? format(new Date(task.startDate), 'MMM d, yyyy') : "-"}
                   </TableCell>
                   <TableCell className="text-sm">
                     {task.releaseDate ? (
@@ -489,7 +493,7 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
                 <Input type="date" {...form.register("startDate")} data-testid="input-start-date" />
               </div>
               <div className="space-y-2">
-                <Label>App Released Date</Label>
+                <Label>App Received Date</Label>
                 <Input type="date" {...form.register("releaseDate")} data-testid="input-release-date" />
               </div>
             </div>
