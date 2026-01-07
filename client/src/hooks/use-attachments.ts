@@ -1,10 +1,11 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { queryClient, apiRequest } from "@/lib/queryClient";
+import { queryClient, apiRequest, getQueryFn } from "@/lib/queryClient";
 import type { ProjectAttachment } from "@shared/schema";
 
 export function useAttachments(projectId: number | null) {
   return useQuery<ProjectAttachment[]>({
     queryKey: ['/api/projects', projectId, 'attachments'],
+    queryFn: getQueryFn({ on401: "returnNull" }),
     enabled: !!projectId,
   });
 }

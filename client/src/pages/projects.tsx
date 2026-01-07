@@ -401,12 +401,31 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
     });
   };
 
-  const handleDownload = (attachmentId: number, fileName: string) => {
-    const token = localStorage.getItem("token");
-    const link = document.createElement('a');
-    link.href = `/api/attachments/${attachmentId}/download`;
-    link.download = fileName;
-    link.click();
+  const handleDownload = async (attachmentId: number, fileName: string) => {
+    try {
+      const token = localStorage.getItem("token");
+      const response = await fetch(`/api/attachments/${attachmentId}/download`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+        },
+      });
+      
+      if (!response.ok) {
+        throw new Error('Download failed');
+      }
+      
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      toast({ title: "Download failed", variant: "destructive" });
+    }
   };
 
   return (
@@ -430,9 +449,15 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
                 accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
                 onChange={handleFileSelect}
                 className="flex-1"
+                disabled={uploadMutation.isPending}
                 data-testid="input-file-upload"
               />
-              {uploadMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+              {uploadMutation.isPending && (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Uploading...</span>
+                </div>
+              )}
             </div>
             <p className="text-xs text-muted-foreground">
               Allowed: PDF, Word, Excel, PNG, JPG, JPEG, WEBP. Max 10MB per file.
