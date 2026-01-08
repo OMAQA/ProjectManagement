@@ -29,9 +29,14 @@ const ALLOWED_FILE_TYPES = [
   'application/octet-stream' // Some browsers/clients send this for unknown types
 ];
 const ALLOWED_EXTENSIONS = ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.png', '.jpg', '.jpeg', '.webp'];
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
-const uploadDir = path.join(process.cwd(), 'uploads');
+// Configurable upload settings via environment variables
+const MAX_FILE_SIZE = parseInt(process.env.MAX_FILE_SIZE || '10485760', 10); // Default: 10MB (10 * 1024 * 1024)
+const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads');
+
+// Use absolute path if provided, otherwise relative to process.cwd()
+const uploadDir = path.isAbsolute(UPLOAD_DIR) ? UPLOAD_DIR : path.join(process.cwd(), UPLOAD_DIR);
+
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
