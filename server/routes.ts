@@ -446,6 +446,8 @@ export async function registerRoutes(
       const user = req.user;
       const uploadedAttachments = [];
 
+      console.log(`[INFO] Starting upload for project ${projectId} (${files.length} files) by ${user.email}`);
+
       for (const file of files) {
         const attachment = await storage.createAttachment({
           projectId,
@@ -458,8 +460,10 @@ export async function registerRoutes(
         uploadedAttachments.push(attachment);
         
         await logAudit('ATTACHMENT', attachment.attachmentId, 'UPLOAD', null, file.originalname, user.email);
+        console.log(`[INFO] File uploaded: ${file.originalname} (${file.size} bytes)`);
       }
 
+      console.log(`[INFO] Upload completed for project ${projectId}`);
       res.status(201).json(uploadedAttachments);
     } catch (e: any) {
       console.error("Attachment upload error:", e);
