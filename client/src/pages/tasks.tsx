@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Plus, Pencil, Trash2, Loader2, Rocket, MessageSquare } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, Rocket, MessageSquare, Download } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -31,6 +31,7 @@ const taskSchema = z.object({
   startDate: z.string().optional(),
   dueDate: z.string().optional(),
   releaseDate: z.string().optional(),
+  appReceivedDate: z.string().optional(),
 });
 
 interface TaskFilters {
@@ -167,7 +168,7 @@ export default function TasksPage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="flex items-end">
+          <div className="flex flex-col gap-2">
             <Button 
               variant="outline" 
               className="w-full h-9" 
@@ -175,6 +176,52 @@ export default function TasksPage() {
               data-testid="button-clear-filters"
             >
               Clear Filters
+            </Button>
+            <Button 
+              variant="outline" 
+              className="w-full h-9" 
+              onClick={async () => {
+                try {
+                  const params = new URLSearchParams();
+                  Object.entries(filters).forEach(([key, value]) => {
+                    if (value && value !== 'all') {
+                      params.append(key, value);
+                    }
+                  });
+                  const token = localStorage.getItem("token");
+                  const headers: Record<string, string> = {};
+                  if (token) {
+                    headers["Authorization"] = `Bearer ${token}`;
+                  }
+                  const res = await fetch(`/api/tasks/export?${params.toString()}`, {
+                    headers,
+                    credentials: "include"
+                  });
+                  if (!res.ok) {
+                    throw new Error("Failed to export tasks");
+                  }
+                  const blob = await res.blob();
+                  const url = window.URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  const contentDisposition = res.headers.get('Content-Disposition');
+                  const filename = contentDisposition 
+                    ? contentDisposition.split('filename=')[1]?.replace(/"/g, '') || 'tasks_export.xlsx'
+                    : 'tasks_export.xlsx';
+                  a.download = filename;
+                  document.body.appendChild(a);
+                  a.click();
+                  window.URL.revokeObjectURL(url);
+                  document.body.removeChild(a);
+                } catch (error) {
+                  console.error('Export failed:', error);
+                  alert('Failed to export tasks. Please try again.');
+                }
+              }}
+              data-testid="button-export-excel"
+            >
+              <Download className="w-4 h-4 mr-2" />
+              Export Excel
             </Button>
           </div>
         </div>
@@ -221,8 +268,8 @@ export default function TasksPage() {
                 <TableHead>Assigned To</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Priority</TableHead>
-                <TableHead>Start Date</TableHead>
                 <TableHead>App Received</TableHead>
+                <TableHead>Start Date</TableHead>
                 <TableHead>Release Date</TableHead>
                 <TableHead>Comments</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -231,11 +278,11 @@ export default function TasksPage() {
             <TableBody>
               {data?.data.map((task) => (
                 <TableRow key={task.taskId} className="hover:bg-muted/30 transition-colors" data-testid={`row-task-${task.taskId}`}>
-                  <TableCell className="font-medium max-w-[200px] truncate" title={task.taskDescription}>
+                  <TableCell className="font-medium max-w-[240px] truncate" title={task.taskDescription}>
                     {task.taskDescription}
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{task.bankName || "-"}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{task.projectName}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground min-w-[120px]">{task.bankName || "-"}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground min-w-[120px]">{task.projectName}</TableCell>
                   <TableCell>
                     {task.assignedTo ? (
                       <div className="flex items-center gap-2">
@@ -259,15 +306,10 @@ export default function TasksPage() {
                     </Badge>
                   </TableCell>
                   <TableCell className="text-sm">
-                    {task.startDate ? format(new Date(task.startDate), 'MMM d, yyyy') : "-"}
+                    {task.appReceivedDate ? format(new Date(task.appReceivedDate), 'MMM d, yyyy') : "-"}
                   </TableCell>
                   <TableCell className="text-sm">
-                    {task.releaseDate ? (
-                      <div className="flex items-center gap-1 text-muted-foreground">
-                        <Rocket className="w-3 h-3" />
-                        {format(new Date(task.releaseDate), 'MMM d')}
-                      </div>
-                    ) : "-"}
+                    {task.startDate ? format(new Date(task.startDate), 'MMM d, yyyy') : "-"}
                   </TableCell>
                   <TableCell className="text-sm">
                     {task.releaseDate ? format(new Date(task.releaseDate), 'MMM d, yyyy') : "-"}
@@ -296,7 +338,7 @@ export default function TasksPage() {
               ))}
               {data?.data.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={10} className="h-32 text-center text-muted-foreground">
+                  <TableCell colSpan={11} className="h-32 text-center text-muted-foreground">
                     No tasks found. Time to get to work!
                   </TableCell>
                 </TableRow>
@@ -353,13 +395,18 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
       startDate: initialData.startDate ? new Date(initialData.startDate).toISOString().split('T')[0] : undefined,
       dueDate: initialData.dueDate ? new Date(initialData.dueDate).toISOString().split('T')[0] : undefined,
       releaseDate: initialData.releaseDate ? new Date(initialData.releaseDate).toISOString().split('T')[0] : undefined,
+      appReceivedDate: initialData.appReceivedDate ? new Date(initialData.appReceivedDate).toISOString().split('T')[0] : undefined,
     } : undefined
   });
 
   const onSubmit = (data: z.infer<typeof taskSchema>) => {
     const submissionData = {
       ...data,
-      assignedTo: data.assignedTo === "unassigned" || data.assignedTo === "" ? null : data.assignedTo
+      assignedTo: data.assignedTo === "unassigned" || data.assignedTo === "" ? null : data.assignedTo,
+      startDate: data.startDate === "" ? null : data.startDate,
+      dueDate: data.dueDate === "" ? null : data.dueDate,
+      releaseDate: data.releaseDate === "" ? null : data.releaseDate,
+      appReceivedDate: data.appReceivedDate === "" ? null : data.appReceivedDate,
     };
     if (initialData) {
       updateMutation.mutate({ id: initialData.taskId, ...submissionData }, {
@@ -396,7 +443,7 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-4">
+        <div className={`grid ${initialData ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'} gap-8 pt-4`}>
           <form id="task-form" onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <div className="space-y-2">
               <Label>Description</Label>
@@ -494,7 +541,7 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
               </div>
               <div className="space-y-2">
                 <Label>App Received Date</Label>
-                <Input type="date" {...form.register("releaseDate")} data-testid="input-release-date" />
+                <Input type="date" {...form.register("appReceivedDate")} data-testid="input-app-received-date" />
               </div>
             </div>
 

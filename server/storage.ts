@@ -6,7 +6,8 @@ import {
   type ProjectAttachment, type InsertProjectAttachment
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, desc, count, and, sql, ilike, gte, lte } from "drizzle-orm";
+import { eq, desc, asc, count, and, sql, ilike, gte, lte, inArray } from "drizzle-orm";
+import { logger } from "./logger";
 
 export interface IStorage {
   // Users
@@ -15,6 +16,8 @@ export interface IStorage {
   createUser(user: InsertUser): Promise<User>;
   getUsers(): Promise<User[]>;
   updateUserSettings(id: number, settings: { primaryColor?: string; secondaryColor?: string; themeMode?: string }): Promise<User | undefined>;
+  updateUserLastLogin(id: number): Promise<void>;
+  updateUserPasswordHash(id: number, passwordHash: string): Promise<void>;
 
   // Banks
   getBanks(page: number, limit: number): Promise<{ data: BankWithCounts[]; total: number }>;
@@ -32,6 +35,7 @@ export interface IStorage {
 
   // Tasks
   getTasks(filters: any, page: number, limit: number): Promise<{ data: any[]; total: number }>;
+  getTasksForExport(filters: any): Promise<any[]>;
   getTask(id: number): Promise<Task | undefined>;
   createTask(task: InsertTask): Promise<Task>;
   updateTask(id: number, task: Partial<InsertTask>): Promise<Task | undefined>;
@@ -81,67 +85,132 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
+  async updateUserLastLogin(id: number): Promise<void> {
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'updateUserLastLogin', { id });
+    try {
+      await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.userId, id));
+      logger.functionExit('STORAGE', 'updateUserLastLogin', true, Date.now() - start);
+    } catch (error) {
+      logger.functionExit('STORAGE', 'updateUserLastLogin', false, Date.now() - start, error);
+      throw error;
+    }
+  }
+
+  async updateUserPasswordHash(id: number, passwordHash: string): Promise<void> {
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'updateUserPasswordHash', { id });
+    try {
+      await db.update(users).set({ passwordHash }).where(eq(users.userId, id));
+      logger.functionExit('STORAGE', 'updateUserPasswordHash', true, Date.now() - start);
+    } catch (error) {
+      logger.functionExit('STORAGE', 'updateUserPasswordHash', false, Date.now() - start, error);
+      throw error;
+    }
+  }
+
   // Banks
   async getBanks(page: number, limit: number): Promise<{ data: BankWithCounts[]; total: number }> {
-    const offset = (page - 1) * limit;
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'getBanks', { page, limit });
+    try {
+      const offset = (page - 1) * limit;
 
-    // We need to join to get counts. This is complex in Drizzle with strict types, so using a raw query or separate queries is often easier.
-    // For simplicity/speed in prototype, we can fetch all banks and counts separately or use sql helpers.
-    // Efficient way:
-    const data = await db.select({
-      bankId: banks.bankId,
-      bankName: banks.bankName,
-      bugTrackerUrl: banks.bugTrackerUrl,
-      createdAt: banks.createdAt,
-      projectsCount: count(projects.projId),
-      // tasksCount is harder with single group by. Let's do projects count here.
-    })
-    .from(banks)
-    .leftJoin(projects, eq(banks.bankId, projects.bankId))
-    .groupBy(banks.bankId)
-    .limit(limit)
-    .offset(offset);
+      // We need to join to get counts. This is complex in Drizzle with strict types, so using a raw query or separate queries is often easier.
+      // For simplicity/speed in prototype, we can fetch all banks and counts separately or use sql helpers.
+      // Efficient way:
+      const data = await db.select({
+        bankId: banks.bankId,
+        bankName: banks.bankName,
+        bugTrackerUrl: banks.bugTrackerUrl,
+        createdAt: banks.createdAt,
+        projectsCount: count(projects.projId),
+        // tasksCount is harder with single group by. Let's do projects count here.
+      })
+      .from(banks)
+      .leftJoin(projects, eq(banks.bankId, projects.bankId))
+      .groupBy(banks.bankId)
+      .limit(limit)
+      .offset(offset);
 
-    // Get total
-    const [totalRes] = await db.select({ count: count() }).from(banks);
+      // Get total
+      const [totalRes] = await db.select({ count: count() }).from(banks);
 
-    // To get exact spec requirement (tasks count per bank), we might need a subquery or separate aggregation.
-    // For now, let's map and do a quick secondary query or keep it simple.
-    // Let's iterate and fill tasks count.
-    const enrichedData: BankWithCounts[] = [];
-    for (const b of data) {
-       const [tCount] = await db.select({ count: count() })
-         .from(tasks)
-         .innerJoin(projects, eq(tasks.projectId, projects.projId))
-         .where(eq(projects.bankId, b.bankId));
-       
-       enrichedData.push({
-         ...b,
-         projectsCount: Number(b.projectsCount),
-         tasksCount: Number(tCount.count)
-       });
+      // To get exact spec requirement (tasks count per bank), we might need a subquery or separate aggregation.
+      // For now, let's map and do a quick secondary query or keep it simple.
+      // Let's iterate and fill tasks count.
+      const enrichedData: BankWithCounts[] = [];
+      for (const b of data) {
+         const [tCount] = await db.select({ count: count() })
+           .from(tasks)
+           .innerJoin(projects, eq(tasks.projectId, projects.projId))
+           .where(eq(projects.bankId, b.bankId));
+         
+         enrichedData.push({
+           ...b,
+           projectsCount: Number(b.projectsCount),
+           tasksCount: Number(tCount.count)
+         });
+      }
+
+      const result = { data: enrichedData, total: Number(totalRes.count) };
+      logger.functionExit('STORAGE', 'getBanks', true, Date.now() - start, { count: enrichedData.length, total: result.total });
+      return result;
+    } catch (error) {
+      logger.functionExit('STORAGE', 'getBanks', false, Date.now() - start, error);
+      throw error;
     }
-
-    return { data: enrichedData, total: Number(totalRes.count) };
   }
 
   async getBank(id: number): Promise<Bank | undefined> {
-    const [bank] = await db.select().from(banks).where(eq(banks.bankId, id));
-    return bank;
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'getBank', { id });
+    try {
+      const [bank] = await db.select().from(banks).where(eq(banks.bankId, id));
+      logger.functionExit('STORAGE', 'getBank', true, Date.now() - start, { found: !!bank, bankId: bank?.bankId });
+      return bank;
+    } catch (error) {
+      logger.functionExit('STORAGE', 'getBank', false, Date.now() - start, error);
+      throw error;
+    }
   }
 
   async createBank(bank: InsertBank): Promise<Bank> {
-    const [newBank] = await db.insert(banks).values(bank).returning();
-    return newBank;
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'createBank', { bankName: bank.bankName });
+    try {
+      const [newBank] = await db.insert(banks).values(bank).returning();
+      logger.functionExit('STORAGE', 'createBank', true, Date.now() - start, { bankId: newBank.bankId });
+      return newBank;
+    } catch (error) {
+      logger.functionExit('STORAGE', 'createBank', false, Date.now() - start, error);
+      throw error;
+    }
   }
 
   async updateBank(id: number, bank: Partial<InsertBank>): Promise<Bank | undefined> {
-    const [updated] = await db.update(banks).set(bank).where(eq(banks.bankId, id)).returning();
-    return updated;
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'updateBank', { id, bankName: bank.bankName });
+    try {
+      const [updated] = await db.update(banks).set(bank).where(eq(banks.bankId, id)).returning();
+      logger.functionExit('STORAGE', 'updateBank', true, Date.now() - start, { updated: !!updated, bankId: updated?.bankId });
+      return updated;
+    } catch (error) {
+      logger.functionExit('STORAGE', 'updateBank', false, Date.now() - start, error);
+      throw error;
+    }
   }
 
   async deleteBank(id: number): Promise<void> {
-    await db.delete(banks).where(eq(banks.bankId, id));
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'deleteBank', { id });
+    try {
+      await db.delete(banks).where(eq(banks.bankId, id));
+      logger.functionExit('STORAGE', 'deleteBank', true, Date.now() - start);
+    } catch (error) {
+      logger.functionExit('STORAGE', 'deleteBank', false, Date.now() - start, error);
+      throw error;
+    }
   }
 
   // Projects
@@ -228,6 +297,7 @@ export class DatabaseStorage implements IStorage {
       createdAt: tasks.createdAt,
       projectName: projects.projectName,
       bankName: banks.bankName,
+      pafCode: projects.pafCode,
       commentCount: count(taskComments.commentId),
     })
     .from(tasks)
@@ -281,6 +351,86 @@ export class DatabaseStorage implements IStorage {
     return { data, total: Number(totalRes.count) };
   }
 
+  async getTasksForExport(filters: any): Promise<any[]> {
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'getTasksForExport', { filters });
+    try {
+      let baseQuery = db.select({
+        taskId: tasks.taskId,
+        projectId: tasks.projectId,
+        taskDescription: tasks.taskDescription,
+        assignedTo: tasks.assignedTo,
+        appReceivedDate: tasks.appReceivedDate,
+        startDate: tasks.startDate,
+        dueDate: tasks.dueDate,
+        releaseDate: tasks.releaseDate,
+        priority: tasks.priority,
+        taskStatus: tasks.taskStatus,
+        createdAt: tasks.createdAt,
+        projectName: projects.projectName,
+        bankName: banks.bankName,
+        pafCode: projects.pafCode,
+      })
+      .from(tasks)
+      .leftJoin(projects, eq(tasks.projectId, projects.projId))
+      .leftJoin(banks, eq(projects.bankId, banks.bankId));
+
+      const conditions = [];
+      if (filters.priority) conditions.push(eq(tasks.priority, filters.priority));
+      if (filters.status) conditions.push(eq(tasks.taskStatus, filters.status));
+      if (filters.projectId) conditions.push(eq(tasks.projectId, Number(filters.projectId)));
+      if (filters.bankId) conditions.push(eq(projects.bankId, Number(filters.bankId)));
+      if (filters.assignedTo) {
+        if (filters.assignedTo === "unassigned") {
+          conditions.push(sql`${tasks.assignedTo} IS NULL OR ${tasks.assignedTo} = ''`);
+        } else {
+          conditions.push(ilike(tasks.assignedTo, `%${filters.assignedTo}%`));
+        }
+      }
+      
+      if (filters.releaseStartDate) conditions.push(gte(tasks.releaseDate, filters.releaseStartDate));
+      if (filters.releaseEndDate) conditions.push(lte(tasks.releaseDate, filters.releaseEndDate));
+      if (filters.startDate) conditions.push(gte(tasks.startDate, filters.startDate));
+      if (filters.endDate) conditions.push(lte(tasks.dueDate, filters.endDate));
+
+      if (conditions.length > 0) {
+        // @ts-ignore
+        baseQuery.where(and(...conditions));
+      }
+
+      // @ts-ignore
+      const data = await baseQuery.orderBy(desc(tasks.createdAt));
+
+      const taskIds = data.map(t => t.taskId);
+      let commentsMap: Map<number, TaskComment[]> = new Map();
+
+      if (taskIds.length > 0) {
+        const comments = await db.select()
+          .from(taskComments)
+          .where(inArray(taskComments.taskId, taskIds))
+          .orderBy(asc(taskComments.createdAt));
+
+        comments.forEach(comment => {
+          if (!commentsMap.has(comment.taskId)) {
+            commentsMap.set(comment.taskId, []);
+          }
+          commentsMap.get(comment.taskId)!.push(comment);
+        });
+      }
+
+      const result = data.map(task => ({
+        ...task,
+        comments: commentsMap.get(task.taskId) || []
+      }));
+
+      logger.functionExit('STORAGE', 'getTasksForExport', true, Date.now() - start, { count: result.length });
+      return result;
+    } catch (error) {
+      logger.functionExit('STORAGE', 'getTasksForExport', false, Date.now() - start, error);
+      throw error;
+    }
+  }
+
   async getTask(id: number): Promise<Task | undefined> {
     const [task] = await db.select().from(tasks).where(eq(tasks.taskId, id));
     return task;
@@ -302,49 +452,75 @@ export class DatabaseStorage implements IStorage {
 
   // Comments
   async getComments(taskId: number): Promise<TaskComment[]> {
-    return db.select().from(taskComments).where(eq(taskComments.taskId, taskId)).orderBy(desc(taskComments.createdAt));
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'getComments', { taskId });
+    try {
+      const result = await db.select().from(taskComments).where(eq(taskComments.taskId, taskId)).orderBy(desc(taskComments.createdAt));
+      logger.functionExit('STORAGE', 'getComments', true, Date.now() - start, { count: result.length });
+      return result;
+    } catch (error) {
+      logger.functionExit('STORAGE', 'getComments', false, Date.now() - start, error);
+      throw error;
+    }
   }
 
   async createComment(comment: InsertTaskComment): Promise<TaskComment> {
-    const [newComment] = await db.insert(taskComments).values(comment).returning();
-    return newComment;
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'createComment', { taskId: comment.taskId });
+    try {
+      const [newComment] = await db.insert(taskComments).values(comment).returning();
+      logger.functionExit('STORAGE', 'createComment', true, Date.now() - start, { commentId: newComment.commentId });
+      return newComment;
+    } catch (error) {
+      logger.functionExit('STORAGE', 'createComment', false, Date.now() - start, error);
+      throw error;
+    }
   }
 
   // Dashboard
   async getDashboardStats(): Promise<any> {
-    // 1. Releases this week
-    // Simple mock-ish calculation using current date logic in SQL or JS
-    const now = new Date();
-    const startOfWeek = new Date(now.setDate(now.getDate() - now.getDay()));
-    const endOfWeek = new Date(now.setDate(now.getDate() - now.getDay() + 6));
-    
-    // We'll just fetch all releases and filter or rely on frontend? Better to aggregate.
-    // For "Releases this week":
-    const [releases] = await db.select({ count: count() })
-      .from(tasks)
-      .where(and(gte(tasks.releaseDate, startOfWeek.toISOString()), lte(tasks.releaseDate, endOfWeek.toISOString())));
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'getDashboardStats', {});
+    try {
+      // 1. Releases this week
+      // Simple mock-ish calculation using current date logic in SQL or JS
+      const now = new Date();
+      const startOfWeek = new Date(now.setDate(now.getDate() - now.getDay()));
+      const endOfWeek = new Date(now.setDate(now.getDate() - now.getDay() + 6));
+      
+      // We'll just fetch all releases and filter or rely on frontend? Better to aggregate.
+      // For "Releases this week":
+      const [releases] = await db.select({ count: count() })
+        .from(tasks)
+        .where(and(gte(tasks.releaseDate, startOfWeek.toISOString()), lte(tasks.releaseDate, endOfWeek.toISOString())));
 
-    // 2. Tasks by Person
-    const byPerson = await db.select({ name: tasks.assignedTo, value: count() })
-      .from(tasks)
-      .groupBy(tasks.assignedTo);
+      // 2. Tasks by Person
+      const byPerson = await db.select({ name: tasks.assignedTo, value: count() })
+        .from(tasks)
+        .groupBy(tasks.assignedTo);
 
-    // 3. Tasks by Status
-    const byStatus = await db.select({ name: tasks.taskStatus, value: count() })
-      .from(tasks)
-      .groupBy(tasks.taskStatus);
+      // 3. Tasks by Status
+      const byStatus = await db.select({ name: tasks.taskStatus, value: count() })
+        .from(tasks)
+        .groupBy(tasks.taskStatus);
 
-    // 4. Tasks by Priority
-    const byPriority = await db.select({ name: tasks.priority, value: count() })
-      .from(tasks)
-      .groupBy(tasks.priority);
+      // 4. Tasks by Priority
+      const byPriority = await db.select({ name: tasks.priority, value: count() })
+        .from(tasks)
+        .groupBy(tasks.priority);
 
-    return {
-      releasesThisWeek: Number(releases.count),
-      tasksByPerson: byPerson.map(p => ({ name: p.name || 'Unassigned', value: Number(p.value) })),
-      tasksByStatus: byStatus.map(s => ({ name: s.name || 'Unknown', value: Number(s.value) })),
-      tasksByPriority: byPriority.map(p => ({ name: p.name || 'None', value: Number(p.value) })),
-    };
+      const result = {
+        releasesThisWeek: Number(releases.count),
+        tasksByPerson: byPerson.map(p => ({ name: p.name || 'Unassigned', value: Number(p.value) })),
+        tasksByStatus: byStatus.map(s => ({ name: s.name || 'Unknown', value: Number(s.value) })),
+        tasksByPriority: byPriority.map(p => ({ name: p.name || 'None', value: Number(p.value) })),
+      };
+      logger.functionExit('STORAGE', 'getDashboardStats', true, Date.now() - start, { releasesThisWeek: result.releasesThisWeek });
+      return result;
+    } catch (error) {
+      logger.functionExit('STORAGE', 'getDashboardStats', false, Date.now() - start, error);
+      throw error;
+    }
   }
 
   // Audit
@@ -376,27 +552,68 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createAuditLog(log: InsertAuditLog): Promise<AuditLog> {
-    const [newLog] = await db.insert(auditLogs).values(log).returning();
-    return newLog;
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'createAuditLog', { entityType: log.entityType, entityId: log.entityId });
+    try {
+      const [newLog] = await db.insert(auditLogs).values(log).returning();
+      logger.functionExit('STORAGE', 'createAuditLog', true, Date.now() - start, { auditId: newLog.auditId });
+      return newLog;
+    } catch (error) {
+      logger.functionExit('STORAGE', 'createAuditLog', false, Date.now() - start, error);
+      throw error;
+    }
   }
 
   // Attachments
   async getAttachments(projectId: number): Promise<ProjectAttachment[]> {
-    return db.select().from(projectAttachments).where(eq(projectAttachments.projectId, projectId)).orderBy(desc(projectAttachments.uploadedAt));
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'getAttachments', { projectId });
+    try {
+      const result = await db.select().from(projectAttachments).where(eq(projectAttachments.projectId, projectId)).orderBy(desc(projectAttachments.uploadedAt));
+      logger.functionExit('STORAGE', 'getAttachments', true, Date.now() - start, { count: result.length });
+      return result;
+    } catch (error) {
+      logger.functionExit('STORAGE', 'getAttachments', false, Date.now() - start, error);
+      throw error;
+    }
   }
 
   async createAttachment(attachment: InsertProjectAttachment): Promise<ProjectAttachment> {
-    const [newAttachment] = await db.insert(projectAttachments).values(attachment).returning();
-    return newAttachment;
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'createAttachment', { projectId: attachment.projectId, fileName: attachment.fileName });
+    try {
+      const [newAttachment] = await db.insert(projectAttachments).values(attachment).returning();
+      logger.functionExit('STORAGE', 'createAttachment', true, Date.now() - start, { attachmentId: newAttachment.attachmentId });
+      return newAttachment;
+    } catch (error) {
+      logger.functionExit('STORAGE', 'createAttachment', false, Date.now() - start, error);
+      throw error;
+    }
   }
 
   async getAttachment(id: number): Promise<ProjectAttachment | undefined> {
-    const [attachment] = await db.select().from(projectAttachments).where(eq(projectAttachments.attachmentId, id));
-    return attachment;
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'getAttachment', { id });
+    try {
+      const [attachment] = await db.select().from(projectAttachments).where(eq(projectAttachments.attachmentId, id));
+      logger.functionExit('STORAGE', 'getAttachment', true, Date.now() - start, { found: !!attachment, attachmentId: attachment?.attachmentId });
+      return attachment;
+    } catch (error) {
+      logger.functionExit('STORAGE', 'getAttachment', false, Date.now() - start, error);
+      throw error;
+    }
   }
 
   async deleteAttachment(id: number): Promise<void> {
-    await db.delete(projectAttachments).where(eq(projectAttachments.attachmentId, id));
+    const start = Date.now();
+    logger.functionEntry('STORAGE', 'deleteAttachment', { id });
+    try {
+      await db.delete(projectAttachments).where(eq(projectAttachments.attachmentId, id));
+      logger.functionExit('STORAGE', 'deleteAttachment', true, Date.now() - start);
+    } catch (error) {
+      logger.functionExit('STORAGE', 'deleteAttachment', false, Date.now() - start, error);
+      throw error;
+    }
   }
 }
 

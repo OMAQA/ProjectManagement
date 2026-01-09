@@ -11,6 +11,15 @@ import { promisify } from "util";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import { logger } from "./logger";
+import ExcelJS from "exceljs";
+import ldapjs from "ldapjs";
+
+declare module "express-serve-static-core" {
+  interface Request {
+    user?: { userId: number; email: string; name: string };
+  }
+}
 
 const scryptAsync = promisify(scrypt);
 const JWT_SECRET = process.env.JWT_SECRET || "super_secret_jwt_key_123";
@@ -69,34 +78,159 @@ const upload = multer({
 
 // Helper for Hashing
 async function hashPassword(password: string) {
-  const salt = randomBytes(16).toString("hex");
-  const buf = (await scryptAsync(password, salt, 64)) as Buffer;
-  return `${buf.toString("hex")}.${salt}`;
+  const start = Date.now();
+  logger.functionEntry('AUTH', 'hashPassword', { passwordLength: password.length });
+  try {
+    const salt = randomBytes(16).toString("hex");
+    const buf = (await scryptAsync(password, salt, 64)) as Buffer;
+    const result = `${buf.toString("hex")}.${salt}`;
+    logger.functionExit('AUTH', 'hashPassword', true, Date.now() - start);
+    return result;
+  } catch (error) {
+    logger.functionExit('AUTH', 'hashPassword', false, Date.now() - start, error);
+    throw error;
+  }
 }
 
 async function verifyPassword(password: string, stored: string) {
-  const [hashed, salt] = stored.split(".");
-  const buf = (await scryptAsync(password, salt, 64)) as Buffer;
-  return timingSafeEqual(Buffer.from(hashed, "hex"), buf);
+  const start = Date.now();
+  logger.functionEntry('AUTH', 'verifyPassword', { passwordLength: password.length, storedLength: stored.length });
+  try {
+    const [hashed, salt] = stored.split(".");
+    const buf = (await scryptAsync(password, salt, 64)) as Buffer;
+    const result = timingSafeEqual(Buffer.from(hashed, "hex"), buf);
+    logger.functionExit('AUTH', 'verifyPassword', result, Date.now() - start, { isValid: result });
+    return result;
+  } catch (error) {
+    logger.functionExit('AUTH', 'verifyPassword', false, Date.now() - start, error);
+    throw error;
+  }
+}
+
+function deriveFullNameFromEmail(email: string): string {
+  const localPart = email.split('@')[0];
+  const parts = localPart.split(/[._-]/);
+  const titleCaseParts = parts.map(part => {
+    if (part.length === 0) return '';
+    return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase();
+  }).filter(part => part.length > 0);
+  return titleCaseParts.join(' ');
+}
+
+async function authenticateLDAP(email: string, password: string): Promise<{ success: boolean; isConnectionError: boolean }> {
+  const start = Date.now();
+  const context = { email };
+  logger.functionEntry('AUTH', 'authenticateLDAP', { email }, context);
+
+  const LDAP_URL = process.env.LDAP_URL || `ldaps://${process.env.LDAP_IP || '192.168.43.25'}:636`;
+  
+  if (!LDAP_URL.startsWith('ldaps://')) {
+    logger.functionExit('AUTH', 'authenticateLDAP', false, Date.now() - start, 
+      { error: 'LDAP_URL must use ldaps:// protocol' }, context);
+    return { success: false, isConnectionError: true };
+  }
+
+  return new Promise((resolve) => {
+    const client = ldapjs.createClient({
+      url: LDAP_URL,
+      timeout: 10000,
+      connectTimeout: 5000,
+      tlsOptions: { rejectUnauthorized: false },
+    });
+
+    let isResolved = false;
+
+    const cleanup = (success: boolean, isConnectionError: boolean, error?: any) => {
+      if (isResolved) return;
+      isResolved = true;
+      try {
+        client.destroy();
+      } catch (e) {
+        // Ignore cleanup errors
+      }
+      if (error) {
+        logger.functionExit('AUTH', 'authenticateLDAP', false, Date.now() - start, 
+          { error: error.message || String(error), isConnectionError }, context);
+      } else {
+        logger.functionExit('AUTH', 'authenticateLDAP', success, Date.now() - start, 
+          { success, isConnectionError }, context);
+      }
+      resolve({ success, isConnectionError });
+    };
+
+    client.on('error', (err: any) => {
+      cleanup(false, true, new Error(`LDAP connection failed: ${err.message}`));
+    });
+
+    client.on('connect', () => {
+      const dn = email;
+      
+      client.bind(dn, password, (err) => {
+        if (err) {
+          const isConnectionError = err.message?.includes('timeout') || err.message?.includes('ECONNREFUSED') || err.message?.includes('ETIMEDOUT');
+          cleanup(false, isConnectionError, err);
+        } else {
+          cleanup(true, false);
+        }
+      });
+    });
+
+    setTimeout(() => {
+      cleanup(false, true, new Error('LDAP connection timeout'));
+    }, 10000);
+  });
+}
+
+function validateTaskDates(dates: { appReceivedDate?: string | null; startDate?: string | null; dueDate?: string | null; releaseDate?: string | null }): void {
+  const appReceived = dates.appReceivedDate ? new Date(dates.appReceivedDate) : null;
+  const start = dates.startDate ? new Date(dates.startDate) : null;
+  const due = dates.dueDate ? new Date(dates.dueDate) : null;
+  const release = dates.releaseDate ? new Date(dates.releaseDate) : null;
+
+  if (appReceived && start && appReceived > start) {
+    throw new Error("App Received Date cannot be later than Start Date");
+  }
+  if (start && due && start > due) {
+    throw new Error("Start Date cannot be later than Due Date");
+  }
+  if (due && release && due > release) {
+    throw new Error("Due Date cannot be later than Release Date");
+  }
 }
 
 // Middleware for JWT verification
 const authenticateToken = (req: Request, res: Response, next: NextFunction) => {
+  const start = Date.now();
+  const context = { requestId: req.requestId };
+  logger.functionEntry('AUTH', 'authenticateToken', { hasAuthHeader: !!req.headers['authorization'] }, context);
+  
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
 
-  if (!token) return res.status(401).json({ message: "No token provided" });
+  if (!token) {
+    logger.functionExit('AUTH', 'authenticateToken', false, Date.now() - start, 
+      { error: 'No token provided' }, context);
+    return res.status(401).json({ message: "No token provided" });
+  }
 
   jwt.verify(token, JWT_SECRET, (err: any, user: any) => {
-    if (err) return res.status(403).json({ message: "Invalid token" });
+    if (err) {
+      logger.functionExit('AUTH', 'authenticateToken', false, Date.now() - start, 
+        { error: 'Invalid token', tokenError: err.message }, context);
+      return res.status(403).json({ message: "Invalid token" });
+    }
     // @ts-ignore
     req.user = user;
+    logger.functionExit('AUTH', 'authenticateToken', true, Date.now() - start, 
+      { userId: user?.userId, email: user?.email }, context);
     next();
   });
 };
 
 // Helper for audit logging
 async function logAudit(entityType: string, entityId: number, fieldName: string, oldValue: any, newValue: any, changedBy: string) {
+  const start = Date.now();
+  logger.functionEntry('AUDIT', 'logAudit', { entityType, entityId, fieldName, changedBy });
   try {
     await storage.createAuditLog({
       entityType,
@@ -106,8 +240,10 @@ async function logAudit(entityType: string, entityId: number, fieldName: string,
       newValue: String(newValue),
       changedBy
     });
+    logger.functionExit('AUDIT', 'logAudit', true, Date.now() - start);
   } catch (e) {
-    console.error("Failed to write audit log", e);
+    logger.functionExit('AUDIT', 'logAudit', false, Date.now() - start, e, 
+      { entityType, entityId, fieldName });
   }
 }
 
@@ -122,47 +258,142 @@ export async function registerRoutes(
   
   // Config
   app.get(api.auth.config.path, (req, res) => {
-    // Config via env, default to LOCAL for now
+    const context = { requestId: req.requestId };
+    logger.info('API', 'auth.config', 'REQUEST', 'Get auth config', {}, context);
     const mode = process.env.AUTH_MODE === 'LDAP' ? 'LDAP' : 'LOCAL';
+    logger.info('API', 'auth.config', 'SUCCESS', 'Auth config retrieved', { authMode: mode }, context);
     res.json({ authMode: mode });
   });
 
   // Login
   app.post(api.auth.login.path, async (req, res) => {
+    const context = { requestId: req.requestId };
     try {
       const { email, password } = api.auth.login.input.parse(req.body);
-      const user = await storage.getUserByEmail(email);
+      logger.info('API', 'auth.login', 'REQUEST', 'Login attempt', { email }, context);
 
-      // In real LDAP mode, verify against LDAP here.
-      // For LOCAL mode:
-      if (!user || !user.passwordHash) {
-        return res.status(401).json({ message: "Invalid credentials" });
+      const authMode = process.env.AUTH_MODE === 'LDAP' ? 'LDAP' : 'LOCAL';
+      let user = await storage.getUserByEmail(email);
+      let authenticated = false;
+
+      if (authMode === 'LDAP') {
+        const ldapResult = await authenticateLDAP(email, password);
+        
+        if (ldapResult.success) {
+          authenticated = true;
+          logger.info('API', 'auth.login', 'LDAP_SUCCESS', 'LDAP authentication succeeded', { email }, context);
+
+          if (!user) {
+            logger.info('API', 'auth.login', 'PROVISION_USER', 'Creating new LDAP user', { email }, context);
+            const fullName = deriveFullNameFromEmail(email);
+            const passwordHash = await hashPassword(password);
+            const now = new Date();
+            
+            user = await storage.createUser({
+              email,
+              fullName,
+              authSource: 'LDAP',
+              passwordHash,
+              isActive: true,
+            });
+            await storage.updateUserLastLogin(user.userId);
+            logger.info('API', 'auth.login', 'USER_CREATED', 'LDAP user provisioned', 
+              { email, userId: user.userId, fullName }, context);
+          } else {
+            if (user.authSource !== 'LDAP') {
+              logger.warn('API', 'auth.login', 'AUTH_SOURCE_MISMATCH', 
+                'User exists but auth_source is not LDAP', { email, authSource: user.authSource }, context);
+              return res.status(401).json({ message: "Invalid credentials" });
+            }
+
+            await storage.updateUserLastLogin(user.userId);
+            
+            if (!user.passwordHash) {
+              logger.info('API', 'auth.login', 'STORE_PASSWORD', 'Storing password hash for existing user', { email }, context);
+              const passwordHash = await hashPassword(password);
+              await storage.updateUserPasswordHash(user.userId, passwordHash);
+            }
+          }
+        } else if (ldapResult.isConnectionError) {
+          logger.warn('API', 'auth.login', 'LDAP_CONNECTION_ERROR', 'LDAP server unreachable, attempting local fallback', { email }, context);
+          
+          if (!user || !user.passwordHash) {
+            return res.status(503).json({ message: "Authentication service unavailable" });
+          }
+
+          if (user.authSource === 'LDAP') {
+            const isValid = await verifyPassword(password, user.passwordHash);
+            if (isValid) {
+              authenticated = true;
+              await storage.updateUserLastLogin(user.userId);
+              logger.info('API', 'auth.login', 'LOCAL_FALLBACK_SUCCESS', 'Local fallback succeeded for LDAP user', { email }, context);
+            } else {
+              return res.status(503).json({ message: "Authentication service unavailable" });
+            }
+          } else {
+            return res.status(503).json({ message: "Authentication service unavailable" });
+          }
+        } else {
+          logger.warn('API', 'auth.login', 'LDAP_AUTH_FAILED', 'LDAP authentication failed', { email }, context);
+          return res.status(401).json({ message: "Invalid credentials" });
+        }
+      } else {
+        if (!user || !user.passwordHash) {
+          logger.warn('API', 'auth.login', 'AUTH_FAILED', 'User not found or no password hash', { email }, context);
+          return res.status(401).json({ message: "Invalid credentials" });
+        }
+
+        if (user.authSource === 'LDAP') {
+          logger.warn('API', 'auth.login', 'AUTH_SOURCE_MISMATCH', 
+            'LDAP user attempted LOCAL login', { email }, context);
+          return res.status(401).json({ message: "Invalid credentials" });
+        }
+
+        const isValid = await verifyPassword(password, user.passwordHash);
+        if (!isValid) {
+          logger.warn('API', 'auth.login', 'AUTH_FAILED', 'Password verification failed', { email }, context);
+          return res.status(401).json({ message: "Invalid credentials" });
+        }
+
+        authenticated = true;
+        await storage.updateUserLastLogin(user.userId);
       }
 
-      const isValid = await verifyPassword(password, user.passwordHash);
-      if (!isValid) {
+      if (!authenticated || !user) {
         return res.status(401).json({ message: "Invalid credentials" });
       }
 
       const token = jwt.sign({ userId: user.userId, email: user.email, name: user.fullName }, JWT_SECRET, { expiresIn: '24h' });
       
-      // Update last login
-      // await storage.updateUserLastLogin(user.userId); // Add if needed
-
+      logger.info('API', 'auth.login', 'SUCCESS', 'Login succeeded', { email, userId: user.userId }, context);
       res.json({ token, user });
-    } catch (e) {
+    } catch (e: any) {
+      logger.error('API', 'auth.login', 'ERROR', 'Login request failed', e, context);
+      if (e instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid request", errors: e.errors });
+      }
       res.status(400).json({ message: "Invalid request" });
     }
   });
 
   // Signup
   app.post(api.auth.signup.path, async (req, res) => {
+    const context = { requestId: req.requestId };
     try {
+      const authMode = process.env.AUTH_MODE === 'LDAP' ? 'LDAP' : 'LOCAL';
+      
+      if (authMode === 'LDAP') {
+        logger.warn('API', 'signup', 'BLOCKED', 'Signup blocked in LDAP mode', {}, context);
+        return res.status(403).json({ message: "Signup is not available in LDAP mode" });
+      }
+
       const input = api.auth.signup.input.parse(req.body);
+      logger.info('API', 'signup', 'REQUEST', 'Signup attempt', { email: input.email }, context);
       
       // Check existing
       const existing = await storage.getUserByEmail(input.email);
       if (existing) {
+        logger.warn('API', 'signup', 'VALIDATION_FAILED', 'Email already exists', { email: input.email }, context);
         return res.status(400).json({ message: "Email already exists" });
       }
 
@@ -175,8 +406,10 @@ export async function registerRoutes(
         isActive: true
       });
 
+      logger.info('API', 'signup', 'SUCCESS', 'User created', { email: input.email, userId: newUser.userId }, context);
       res.status(201).json(newUser);
-    } catch (e) {
+    } catch (e: any) {
+      logger.error('API', 'signup', 'ERROR', 'Signup failed', e, context);
       res.status(400).json({ message: "Error creating user" });
     }
   });
@@ -195,14 +428,30 @@ export async function registerRoutes(
 
   // Users
   app.get(api.users.list.path, authenticateToken, async (req, res) => {
-    const users = await storage.getUsers();
-    res.json(users);
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
+    try {
+      logger.info('API', 'users.list', 'REQUEST', 'Get users list', {}, context);
+      const users = await storage.getUsers();
+      logger.info('API', 'users.list', 'SUCCESS', 'Users retrieved', { count: users.length }, context);
+      res.json(users);
+    } catch (e: any) {
+      logger.error('API', 'users.list', 'ERROR', 'Failed to get users', e, context);
+      res.status(500).json({ message: "Error retrieving users" });
+    }
   });
 
   app.patch("/api/users/settings", authenticateToken, async (req, res) => {
-    // @ts-ignore
-    const updated = await storage.updateUserSettings(req.user.userId, req.body);
-    res.json(updated);
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
+    try {
+      logger.info('API', 'users.settings', 'REQUEST', 'Update user settings', {}, context);
+      // @ts-ignore
+      const updated = await storage.updateUserSettings(req.user.userId, req.body);
+      logger.info('API', 'users.settings', 'SUCCESS', 'Settings updated', {}, context);
+      res.json(updated);
+    } catch (e: any) {
+      logger.error('API', 'users.settings', 'ERROR', 'Failed to update settings', e, context);
+      res.status(400).json({ message: "Error updating settings" });
+    }
   });
 
   // Banks
@@ -214,62 +463,105 @@ export async function registerRoutes(
   });
 
   app.post(api.banks.create.path, authenticateToken, async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const input = api.banks.create.input.parse(req.body);
+      logger.info('API', 'banks.create', 'REQUEST', 'Create bank', { bankName: input.bankName }, context);
+      
       const bank = await storage.createBank(input);
       // @ts-ignore
       await logAudit('BANK', bank.bankId, 'ALL', null, JSON.stringify(bank), req.user.email);
+      
+      logger.info('API', 'banks.create', 'SUCCESS', 'Bank created', { bankId: bank.bankId, bankName: bank.bankName }, context);
       res.status(201).json(bank);
-    } catch (e) {
+    } catch (e: any) {
+      logger.error('API', 'banks.create', 'ERROR', 'Failed to create bank', e, context);
       res.status(400).json({ message: "Validation error or Duplicate" });
     }
   });
 
   app.get(api.banks.get.path, authenticateToken, async (req, res) => {
-    const bank = await storage.getBank(Number(req.params.id));
-    if (!bank) return res.status(404).json({ message: "Not found" });
-    res.json(bank);
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
+    try {
+      const bankId = Number(req.params.id);
+      logger.info('API', 'banks.get', 'REQUEST', 'Get bank', { bankId }, context);
+      const bank = await storage.getBank(bankId);
+      if (!bank) {
+        logger.warn('API', 'banks.get', 'NOT_FOUND', 'Bank not found', { bankId }, context);
+        return res.status(404).json({ message: "Not found" });
+      }
+      logger.info('API', 'banks.get', 'SUCCESS', 'Bank retrieved', { bankId }, context);
+      res.json(bank);
+    } catch (e: any) {
+      logger.error('API', 'banks.get', 'ERROR', 'Failed to get bank', e, context);
+      res.status(500).json({ message: "Error retrieving bank" });
+    }
   });
 
   app.put(api.banks.update.path, authenticateToken, async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const input = api.banks.update.input.parse(req.body);
-      const oldBank = await storage.getBank(Number(req.params.id));
-      const updated = await storage.updateBank(Number(req.params.id), input);
-      if (!updated) return res.status(404).json({ message: "Not found" });
+      const bankId = Number(req.params.id);
+      logger.info('API', 'banks.update', 'REQUEST', 'Update bank', { bankId, bankName: input.bankName }, context);
+      
+      const oldBank = await storage.getBank(bankId);
+      const updated = await storage.updateBank(bankId, input);
+      if (!updated) {
+        logger.warn('API', 'banks.update', 'NOT_FOUND', 'Bank not found', { bankId }, context);
+        return res.status(404).json({ message: "Not found" });
+      }
       
       // @ts-ignore
       await logAudit('BANK', updated.bankId, 'UPDATE', JSON.stringify(oldBank), JSON.stringify(updated), req.user.email);
+      logger.info('API', 'banks.update', 'SUCCESS', 'Bank updated', { bankId: updated.bankId }, context);
       res.json(updated);
-    } catch (e) {
+    } catch (e: any) {
+      logger.error('API', 'banks.update', 'ERROR', 'Failed to update bank', e, context);
       res.status(400).json({ message: "Error updating bank" });
     }
   });
 
   app.put(api.projects.update.path, authenticateToken, async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const input = api.projects.update.input.parse(req.body);
       const id = Number(req.params.id);
+      logger.info('API', 'projects.update', 'REQUEST', 'Update project', { projectId: id, projectName: input.projectName }, context);
+      
       const oldProject = await storage.getProject(id);
-      if (!oldProject) return res.status(404).json({ message: "Project not found" });
+      if (!oldProject) {
+        logger.warn('API', 'projects.update', 'NOT_FOUND', 'Project not found', { projectId: id }, context);
+        return res.status(404).json({ message: "Project not found" });
+      }
       
       const updated = await storage.updateProject(id, input);
-      if (!updated) return res.status(404).json({ message: "Update failed" });
+      if (!updated) {
+        logger.warn('API', 'projects.update', 'UPDATE_FAILED', 'Update failed', { projectId: id }, context);
+        return res.status(404).json({ message: "Update failed" });
+      }
       
       // @ts-ignore
       await logAudit('PROJECT', id, 'UPDATE', JSON.stringify(oldProject), JSON.stringify(updated), req.user.email);
+      logger.info('API', 'projects.update', 'SUCCESS', 'Project updated', { projectId: id }, context);
       res.json(updated);
-    } catch (e) {
-      console.error("Project Update Error:", e);
+    } catch (e: any) {
+      logger.error('API', 'projects.update', 'ERROR', 'Failed to update project', e, context);
       res.status(400).json({ message: "Error updating project" });
     }
   });
 
   app.delete(api.projects.delete.path, authenticateToken, async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const id = Number(req.params.id);
+      logger.info('API', 'projects.delete', 'REQUEST', 'Delete project', { projectId: id }, context);
+      
       const oldProject = await storage.getProject(id);
-      if (!oldProject) return res.status(404).json({ message: "Project not found" });
+      if (!oldProject) {
+        logger.warn('API', 'projects.delete', 'NOT_FOUND', 'Project not found', { projectId: id }, context);
+        return res.status(404).json({ message: "Project not found" });
+      }
       
       // Delete project attachments from disk
       const attachments = await storage.getAttachments(id);
@@ -278,8 +570,9 @@ export async function registerRoutes(
           if (fs.existsSync(attachment.storagePath)) {
             fs.unlinkSync(attachment.storagePath);
           }
-        } catch (err) {
-          console.error(`Failed to delete file from disk: ${attachment.storagePath}`, err);
+        } catch (err: any) {
+          logger.error('API', 'projects.delete', 'FILE_DELETE_ERROR', 'Failed to delete file from disk', err, 
+            { ...context, filePath: attachment.storagePath });
         }
       }
       
@@ -287,26 +580,34 @@ export async function registerRoutes(
       
       // @ts-ignore
       await logAudit('PROJECT', id, 'DELETE', JSON.stringify(oldProject), 'DELETED', req.user.email);
+      logger.info('API', 'projects.delete', 'SUCCESS', 'Project deleted', { projectId: id }, context);
       res.sendStatus(204);
-    } catch (e) {
-      console.error("Project Delete Error:", e);
+    } catch (e: any) {
+      logger.error('API', 'projects.delete', 'ERROR', 'Failed to delete project', e, context);
       res.status(400).json({ message: "Error deleting project" });
     }
   });
 
   app.delete(api.banks.delete.path, authenticateToken, async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const id = Number(req.params.id);
+      logger.info('API', 'banks.delete', 'REQUEST', 'Delete bank', { bankId: id }, context);
+      
       const oldBank = await storage.getBank(id);
-      if (!oldBank) return res.status(404).json({ message: "Bank not found" });
+      if (!oldBank) {
+        logger.warn('API', 'banks.delete', 'NOT_FOUND', 'Bank not found', { bankId: id }, context);
+        return res.status(404).json({ message: "Bank not found" });
+      }
       
       await storage.deleteBank(id);
       
       // @ts-ignore
       await logAudit('BANK', id, 'DELETE', JSON.stringify(oldBank), 'DELETED', req.user.email);
+      logger.info('API', 'banks.delete', 'SUCCESS', 'Bank deleted', { bankId: id }, context);
       res.sendStatus(204);
-    } catch (e) {
-      console.error("Bank Delete Error:", e);
+    } catch (e: any) {
+      logger.error('API', 'banks.delete', 'ERROR', 'Failed to delete bank', e, context);
       res.status(400).json({ message: "Error deleting bank" });
     }
   });
@@ -341,46 +642,256 @@ export async function registerRoutes(
 
   // Tasks
   app.get(api.tasks.list.path, authenticateToken, async (req, res) => {
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 20;
-    const filters = req.query;
-    const result = await storage.getTasks(filters, page, limit);
-    res.json({ ...result, page, limit });
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
+    try {
+      const page = Number(req.query.page) || 1;
+      const limit = Number(req.query.limit) || 20;
+      const filters = req.query;
+      logger.info('API', 'tasks.list', 'REQUEST', 'Get tasks list', { page, limit, filters }, context);
+      const result = await storage.getTasks(filters, page, limit);
+      logger.info('API', 'tasks.list', 'SUCCESS', 'Tasks retrieved', { count: result.data.length, total: result.total }, context);
+      res.json({ ...result, page, limit });
+    } catch (e: any) {
+      logger.error('API', 'tasks.list', 'ERROR', 'Failed to get tasks', e, context);
+      res.status(500).json({ message: "Error retrieving tasks" });
+    }
   });
 
   app.post(api.tasks.create.path, authenticateToken, async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const input = api.tasks.create.input.parse(req.body);
+      logger.info('API', 'tasks.create', 'REQUEST', 'Create task', 
+        { projectId: input.projectId, assignedTo: input.assignedTo }, context);
+      
+      validateTaskDates(input);
+      
       const task = await storage.createTask(input);
       // @ts-ignore
       await logAudit('TASK', task.taskId, 'ALL', null, JSON.stringify(task), req.user.email);
+      logger.info('API', 'tasks.create', 'SUCCESS', 'Task created', { taskId: task.taskId }, context);
       res.status(201).json(task);
-    } catch (e) {
-      res.status(400).json({ message: "Validation error" });
+    } catch (e: any) {
+      logger.error('API', 'tasks.create', 'ERROR', 'Failed to create task', e, context);
+      const message = e.message || "Validation error";
+      res.status(400).json({ message });
     }
   });
 
   app.put(api.tasks.update.path, authenticateToken, async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const input = api.tasks.update.input.parse(req.body);
-      const oldTask = await storage.getTask(Number(req.params.id));
-      const updated = await storage.updateTask(Number(req.params.id), input);
-      if (!updated) return res.status(404).json({ message: "Not found" });
+      const id = Number(req.params.id);
+      logger.info('API', 'tasks.update', 'REQUEST', 'Update task', { taskId: id }, context);
+      
+      const oldTask = await storage.getTask(id);
+      if (!oldTask) {
+        logger.warn('API', 'tasks.update', 'NOT_FOUND', 'Task not found', { taskId: id }, context);
+        return res.status(404).json({ message: "Task not found" });
+      }
+      
+      const mergedDates = {
+        appReceivedDate: input.appReceivedDate !== undefined ? input.appReceivedDate : oldTask.appReceivedDate,
+        startDate: input.startDate !== undefined ? input.startDate : oldTask.startDate,
+        dueDate: input.dueDate !== undefined ? input.dueDate : oldTask.dueDate,
+        releaseDate: input.releaseDate !== undefined ? input.releaseDate : oldTask.releaseDate,
+      };
+      validateTaskDates(mergedDates);
+      
+      const updated = await storage.updateTask(id, input);
+      if (!updated) {
+        logger.warn('API', 'tasks.update', 'NOT_FOUND', 'Task not found or update failed', { taskId: id }, context);
+        return res.status(404).json({ message: "Not found" });
+      }
       
       // @ts-ignore
       await logAudit('TASK', updated.taskId, 'UPDATE', JSON.stringify(oldTask), JSON.stringify(updated), req.user.email);
+      logger.info('API', 'tasks.update', 'SUCCESS', 'Task updated', { taskId: id }, context);
       res.json(updated);
-    } catch (e) {
-      res.status(400).json({ message: "Error updating" });
+    } catch (e: any) {
+      logger.error('API', 'tasks.update', 'ERROR', 'Failed to update task', e, context);
+      const message = e.message || "Error updating";
+      res.status(400).json({ message });
     }
   });
 
   app.delete(api.tasks.delete.path, authenticateToken, async (req, res) => {
-    const id = Number(req.params.id);
-    await storage.deleteTask(id);
-    // @ts-ignore
-    await logAudit('TASK', id, 'DELETE', 'EXISTING', 'DELETED', req.user.email);
-    res.status(204).send();
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
+    try {
+      const id = Number(req.params.id);
+      logger.info('API', 'tasks.delete', 'REQUEST', 'Delete task', { taskId: id }, context);
+      
+      await storage.deleteTask(id);
+      // @ts-ignore
+      await logAudit('TASK', id, 'DELETE', 'EXISTING', 'DELETED', req.user.email);
+      
+      logger.info('API', 'tasks.delete', 'SUCCESS', 'Task deleted', { taskId: id }, context);
+      res.status(204).send();
+    } catch (e: any) {
+      logger.error('API', 'tasks.delete', 'ERROR', 'Failed to delete task', e, context);
+      res.status(400).json({ message: "Error deleting task" });
+    }
+  });
+
+  app.get('/api/tasks/export', authenticateToken, async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
+    try {
+      const filters = req.query;
+      logger.info('API', 'tasks.export', 'REQUEST', 'Export tasks to Excel', { filters }, context);
+      
+      const tasks = await storage.getTasksForExport(filters);
+      const users = await storage.getUsers();
+      const userMap = new Map<string, string>();
+      users.forEach(user => {
+        userMap.set(user.email, user.fullName || user.email);
+      });
+      
+      const workbook = new ExcelJS.Workbook();
+      const worksheet = workbook.addWorksheet('Tasks');
+      
+      worksheet.columns = [
+        { header: 'Task Description', key: 'taskDescription', width: 40 },
+        { header: 'Bank', key: 'bankName', width: 20 },
+        { header: 'Project', key: 'projectName', width: 30 },
+        { header: 'PAF Code', key: 'pafCode', width: 15 },
+        { header: 'Assigned To', key: 'assignedTo', width: 25 },
+        { header: 'Status', key: 'taskStatus', width: 15 },
+        { header: 'Priority', key: 'priority', width: 12 },
+        { header: 'Start Date', key: 'startDate', width: 15 },
+        { header: 'App Received', key: 'appReceivedDate', width: 15 },
+        { header: 'Due Date', key: 'dueDate', width: 15 },
+        { header: 'Release Date', key: 'releaseDate', width: 15 },
+        { header: 'Comments', key: 'comments', width: 50 },
+      ];
+      
+      const borderStyle = {
+        style: 'thin' as const,
+        color: { argb: 'FF000000' }
+      };
+      
+      const headerRow = worksheet.getRow(1);
+      headerRow.font = { bold: true };
+      headerRow.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFE0E0E0' }
+      };
+      headerRow.alignment = { vertical: 'middle', horizontal: 'center' };
+      for (let col = 1; col <= 12; col++) {
+        const cell = headerRow.getCell(col);
+        cell.border = {
+          top: borderStyle,
+          left: borderStyle,
+          bottom: borderStyle,
+          right: borderStyle
+        };
+      }
+      worksheet.views = [{ state: 'frozen', ySplit: 1 }];
+      
+      tasks.forEach((task) => {
+        const commentsText = task.comments && task.comments.length > 0
+          ? task.comments.map((c: any) => `${c.commentedBy}: ${c.commentText}`).join('\n')
+          : '';
+        
+        const assignedToName = task.assignedTo 
+          ? (userMap.get(task.assignedTo) || task.assignedTo)
+          : 'Unassigned';
+        
+        const row = worksheet.addRow({
+          taskDescription: task.taskDescription || '',
+          bankName: task.bankName || '-',
+          projectName: task.projectName || '-',
+          pafCode: task.pafCode || '-',
+          assignedTo: assignedToName,
+          taskStatus: task.taskStatus || '',
+          priority: task.priority || '',
+          startDate: task.startDate ? new Date(task.startDate) : null,
+          appReceivedDate: task.appReceivedDate ? new Date(task.appReceivedDate) : null,
+          dueDate: task.dueDate ? new Date(task.dueDate) : null,
+          releaseDate: task.releaseDate ? new Date(task.releaseDate) : null,
+          comments: commentsText,
+        });
+        
+        for (let col = 1; col <= 12; col++) {
+          const cell = row.getCell(col);
+          cell.border = {
+            top: borderStyle,
+            left: borderStyle,
+            bottom: borderStyle,
+            right: borderStyle
+          };
+        }
+        
+        const dateColumns = ['startDate', 'appReceivedDate', 'dueDate', 'releaseDate'];
+        dateColumns.forEach(col => {
+          const cell = row.getCell(col);
+          if (cell.value) {
+            cell.numFmt = 'mm/dd/yyyy';
+          }
+        });
+        
+        const textColumns = ['taskDescription', 'bankName', 'projectName', 'pafCode', 'assignedTo', 'taskStatus', 'priority', 'comments'];
+        textColumns.forEach(col => {
+          const cell = row.getCell(col);
+          cell.alignment = { wrapText: true, vertical: 'top' };
+        });
+      });
+      
+      const lastRow = worksheet.rowCount;
+      const lastColumnLetter = String.fromCharCode(64 + 12);
+      if (lastRow > 1) {
+        worksheet.addTable({
+          name: 'TasksTable',
+          ref: `A1:${lastColumnLetter}${lastRow}`,
+          headerRow: true,
+          totalsRow: false,
+          style: {
+            theme: 'TableStyleMedium9',
+            showRowStripes: true,
+          },
+          columns: [
+            { name: 'Task Description', filterButton: true },
+            { name: 'Bank', filterButton: true },
+            { name: 'Project', filterButton: true },
+            { name: 'PAF Code', filterButton: true },
+            { name: 'Assigned To', filterButton: true },
+            { name: 'Status', filterButton: true },
+            { name: 'Priority', filterButton: true },
+            { name: 'Start Date', filterButton: true },
+            { name: 'App Received', filterButton: true },
+            { name: 'Due Date', filterButton: true },
+            { name: 'Release Date', filterButton: true },
+            { name: 'Comments', filterButton: true },
+          ],
+          rows: [],
+        });
+      }
+      
+      
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
+      const filename = `tasks_export_${timestamp}.xlsx`;
+      
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      
+      await workbook.xlsx.write(res);
+      res.end();
+      
+      await storage.createAuditLog({
+        entityType: 'TASK',
+        entityId: tasks.length > 0 ? (tasks[0].taskId as number) : 1,
+        fieldName: 'EXPORT',
+        oldValue: null,
+        newValue: JSON.stringify({ filters, taskCount: tasks.length }),
+        changedBy: req.user?.email || 'unknown'
+      });
+      
+      logger.info('API', 'tasks.export', 'SUCCESS', 'Tasks exported to Excel', { taskCount: tasks.length }, context);
+    } catch (e: any) {
+      logger.error('API', 'tasks.export', 'ERROR', 'Failed to export tasks', e, context);
+      res.status(500).json({ message: "Error exporting tasks" });
+    }
   });
 
   // Comments
@@ -391,34 +902,53 @@ export async function registerRoutes(
   });
 
   app.post(api.comments.create.path, authenticateToken, async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const input = api.comments.create.input.parse(req.body);
       const taskId = Number(req.params.taskId);
-      // @ts-ignore
+      logger.info('API', 'comments.create', 'REQUEST', 'Create comment', { taskId }, context);
       const user = req.user;
       const comment = await storage.createComment({
         taskId,
         commentText: input.commentText,
-        commentedBy: user.email || user.name || 'Unknown'
+        commentedBy: user?.email || user?.name || 'Unknown'
       });
+      logger.info('API', 'comments.create', 'SUCCESS', 'Comment created', { taskId, commentId: comment.commentId }, context);
       res.status(201).json(comment);
-    } catch (e) {
+    } catch (e: any) {
+      logger.error('API', 'comments.create', 'ERROR', 'Failed to create comment', e, context);
       res.status(400).json({ message: "Error creating comment" });
     }
   });
 
   // Dashboard
   app.get(api.dashboard.stats.path, authenticateToken, async (req, res) => {
-    const stats = await storage.getDashboardStats();
-    res.json(stats);
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
+    try {
+      logger.info('API', 'dashboard.stats', 'REQUEST', 'Get dashboard stats', {}, context);
+      const stats = await storage.getDashboardStats();
+      logger.info('API', 'dashboard.stats', 'SUCCESS', 'Dashboard stats retrieved', { releasesThisWeek: stats.releasesThisWeek }, context);
+      res.json(stats);
+    } catch (e: any) {
+      logger.error('API', 'dashboard.stats', 'ERROR', 'Failed to get dashboard stats', e, context);
+      res.status(500).json({ message: "Error retrieving dashboard stats" });
+    }
   });
 
   // Audit
   app.get(api.audit.list.path, authenticateToken, async (req, res) => {
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 20;
-    const result = await storage.getAuditLogs(page, limit, req.query);
-    res.json({ ...result, page, limit });
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
+    try {
+      const page = Number(req.query.page) || 1;
+      const limit = Number(req.query.limit) || 20;
+      logger.info('API', 'audit.list', 'REQUEST', 'Get audit logs', { page, limit, filters: req.query }, context);
+      const result = await storage.getAuditLogs(page, limit, req.query);
+      logger.info('API', 'audit.list', 'SUCCESS', 'Audit logs retrieved', { count: result.data.length, total: result.total }, context);
+      res.json({ ...result, page, limit });
+    } catch (e: any) {
+      logger.error('API', 'audit.list', 'ERROR', 'Failed to get audit logs', e, context);
+      res.status(500).json({ message: "Error retrieving audit logs" });
+    }
   });
 
   // ==========================================
@@ -427,23 +957,40 @@ export async function registerRoutes(
   
   // List attachments for a project
   app.get("/api/projects/:projectId/attachments", authenticateToken, async (req, res) => {
-    const projectId = Number(req.params.projectId);
-    const project = await storage.getProject(projectId);
-    if (!project) return res.status(404).json({ message: "Project not found" });
-    
-    const attachments = await storage.getAttachments(projectId);
-    res.json(attachments);
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
+    try {
+      const projectId = Number(req.params.projectId);
+      logger.info('API', 'attachments.list', 'REQUEST', 'Get project attachments', { projectId }, context);
+      
+      const project = await storage.getProject(projectId);
+      if (!project) {
+        logger.warn('API', 'attachments.list', 'NOT_FOUND', 'Project not found', { projectId }, context);
+        return res.status(404).json({ message: "Project not found" });
+      }
+      
+      const attachments = await storage.getAttachments(projectId);
+      logger.info('API', 'attachments.list', 'SUCCESS', 'Attachments retrieved', { projectId, count: attachments.length }, context);
+      res.json(attachments);
+    } catch (e: any) {
+      logger.error('API', 'attachments.list', 'ERROR', 'Failed to get attachments', e, context);
+      res.status(500).json({ message: "Error retrieving attachments" });
+    }
   });
 
   // Upload attachments to a project
   app.post("/api/projects/:projectId/attachments", authenticateToken, upload.array('files', 10), async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const projectId = Number(req.params.projectId);
       const project = await storage.getProject(projectId);
-      if (!project) return res.status(404).json({ message: "Project not found" });
+      if (!project) {
+        logger.warn('API', 'attachments.upload', 'NOT_FOUND', 'Project not found', { projectId }, context);
+        return res.status(404).json({ message: "Project not found" });
+      }
       
       const files = req.files as Express.Multer.File[];
       if (!files || files.length === 0) {
+        logger.warn('API', 'attachments.upload', 'VALIDATION_FAILED', 'No files uploaded', { projectId }, context);
         return res.status(400).json({ message: "No files uploaded" });
       }
 
@@ -451,7 +998,8 @@ export async function registerRoutes(
       const user = req.user;
       const uploadedAttachments = [];
 
-      console.log(`[INFO] Starting upload for project ${projectId} (${files.length} files) by ${user.email}`);
+      logger.info('API', 'attachments.upload', 'REQUEST', 'Starting file upload', 
+        { projectId, fileCount: files.length, files: files.map(f => ({ name: f.originalname, size: f.size })) }, context);
 
       for (const file of files) {
         const attachment = await storage.createAttachment({
@@ -460,18 +1008,20 @@ export async function registerRoutes(
           fileType: file.mimetype,
           fileSize: file.size,
           storagePath: file.path,
-          uploadedBy: user.email || user.name || 'Unknown'
+          uploadedBy: user?.email || user?.name || 'Unknown'
         });
         uploadedAttachments.push(attachment);
         
-        await logAudit('ATTACHMENT', attachment.attachmentId, 'UPLOAD', null, file.originalname, user.email);
-        console.log(`[INFO] File uploaded: ${file.originalname} (${file.size} bytes)`);
+        await logAudit('ATTACHMENT', attachment.attachmentId, 'UPLOAD', null, file.originalname, user?.email || 'Unknown');
+        logger.info('API', 'attachments.upload', 'FILE_UPLOADED', 'File uploaded successfully', 
+          { fileName: file.originalname, fileSize: file.size, attachmentId: attachment.attachmentId }, context);
       }
 
-      console.log(`[INFO] Upload completed for project ${projectId}`);
+      logger.info('API', 'attachments.upload', 'SUCCESS', 'Upload completed', 
+        { projectId, uploadedCount: uploadedAttachments.length }, context);
       res.status(201).json(uploadedAttachments);
     } catch (e: any) {
-      console.error("Attachment upload error:", e);
+      logger.error('API', 'attachments.upload', 'ERROR', 'Attachment upload failed', e, context);
       if (e.message?.includes('Invalid file type')) {
         return res.status(400).json({ message: e.message });
       }
@@ -481,31 +1031,51 @@ export async function registerRoutes(
 
   // Download attachment
   app.get("/api/attachments/:id/download", async (req, res) => {
+    const context = { requestId: req.requestId };
     try {
       const id = Number(req.params.id);
+      logger.info('API', 'attachments.download', 'REQUEST', 'Download attachment', { attachmentId: id }, context);
+      
       const token = (req.query.token as string) || (req.headers['authorization']?.split(' ')[1]);
       
-      if (!token) return res.status(401).json({ message: "No token provided" });
+      if (!token) {
+        logger.warn('API', 'attachments.download', 'AUTH_FAILED', 'No token provided', { attachmentId: id }, context);
+        return res.status(401).json({ message: "No token provided" });
+      }
       
       // Verify token
       const decoded: any = jwt.verify(token, JWT_SECRET);
-      if (!decoded) return res.status(403).json({ message: "Invalid token" });
+      if (!decoded) {
+        logger.warn('API', 'attachments.download', 'AUTH_FAILED', 'Invalid token', { attachmentId: id }, context);
+        return res.status(403).json({ message: "Invalid token" });
+      }
 
       const attachment = await storage.getAttachment(id);
-      if (!attachment) return res.status(404).json({ message: "Attachment not found" });
+      if (!attachment) {
+        logger.warn('API', 'attachments.download', 'NOT_FOUND', 'Attachment not found', { attachmentId: id }, context);
+        return res.status(404).json({ message: "Attachment not found" });
+      }
       
+      logger.info('API', 'attachments.download', 'SUCCESS', 'Attachment download started', { attachmentId: id, fileName: attachment.fileName }, context);
       res.download(attachment.storagePath, attachment.fileName);
-    } catch (e) {
+    } catch (e: any) {
+      logger.error('API', 'attachments.download', 'ERROR', 'Download failed', e, context);
       res.status(401).json({ message: "Unauthorized or download error" });
     }
   });
 
   // Delete attachment
   app.delete("/api/attachments/:id", authenticateToken, async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const id = Number(req.params.id);
+      logger.info('API', 'attachments.delete', 'REQUEST', 'Delete attachment', { attachmentId: id }, context);
+      
       const attachment = await storage.getAttachment(id);
-      if (!attachment) return res.status(404).json({ message: "Attachment not found" });
+      if (!attachment) {
+        logger.warn('API', 'attachments.delete', 'NOT_FOUND', 'Attachment not found', { attachmentId: id }, context);
+        return res.status(404).json({ message: "Attachment not found" });
+      }
       
       // Delete file from disk
       if (fs.existsSync(attachment.storagePath)) {
@@ -516,8 +1086,10 @@ export async function registerRoutes(
       
       // @ts-ignore
       await logAudit('ATTACHMENT', id, 'DELETE', attachment.fileName, 'DELETED', req.user.email);
+      logger.info('API', 'attachments.delete', 'SUCCESS', 'Attachment deleted', { attachmentId: id }, context);
       res.sendStatus(204);
-    } catch (e) {
+    } catch (e: any) {
+      logger.error('API', 'attachments.delete', 'ERROR', 'Failed to delete attachment', e, context);
       res.status(400).json({ message: "Error deleting attachment" });
     }
   });

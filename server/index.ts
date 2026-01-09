@@ -3,10 +3,18 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import 'dotenv/config';
-
+import { logger } from "./logger";
+import { randomBytes } from "crypto";
 
 const app = express();
 const httpServer = createServer(app);
+
+declare module "express-serve-static-core" {
+  interface Request {
+    requestId?: string;
+    startTime?: number;
+  }
+}
 
 declare module "http" {
   interface IncomingMessage {
@@ -24,21 +32,33 @@ app.use(
 
 app.use(express.urlencoded({ extended: false }));
 
-export function log(message: string, source = "INFO") {
-  const formattedTime = new Date().toISOString();
-  console.log(`${formattedTime} [${source}] ${message}`);
-}
+app.use((req, res, next) => {
+  req.requestId = randomBytes(8).toString('hex');
+  req.startTime = Date.now();
+  next();
+});
 
 app.use((req, res, next) => {
-  const start = Date.now();
-  const path = req.path;
+  const context = { requestId: req.requestId };
+  const queryParams = req.query && Object.keys(req.query).length > 0 ? req.query : undefined;
+  const body = req.body && Object.keys(req.body).length > 0 ? req.body : undefined;
   
-  log(`Incoming ${req.method} ${path}`, "INFO");
+  logger.info('HTTP', req.method || 'UNKNOWN', 'REQUEST', `${req.method} ${req.path}`, 
+    { query: queryParams, body }, context);
 
   res.on("finish", () => {
-    const duration = Date.now() - start;
-    if (path.startsWith("/api")) {
-      log(`${req.method} ${path} ${res.statusCode} in ${duration}ms`, "INFO");
+    const duration = Date.now() - (req.startTime || 0);
+    const responseContext = {
+      requestId: req.requestId,
+      statusCode: res.statusCode,
+      duration
+    };
+    
+    if (req.path.startsWith("/api")) {
+      const level = res.statusCode >= 400 ? 'error' : 'info';
+      logger[level]('HTTP', req.method || 'UNKNOWN', 'RESPONSE', 
+        `${req.method} ${req.path} ${res.statusCode}`, 
+        undefined, responseContext);
     }
   });
 
@@ -48,11 +68,17 @@ app.use((req, res, next) => {
 (async () => {
   await registerRoutes(httpServer, app);
 
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";
+    const context = {
+      requestId: req.requestId,
+      method: req.method,
+      path: req.path,
+      statusCode: status
+    };
 
-    log(`Error ${status}: ${message}\n${err.stack}`, "ERROR");
+    logger.error('HTTP', 'ERROR_HANDLER', 'ERROR', `Request failed: ${message}`, err, context);
     res.status(status).json({ message });
   });
 
@@ -66,6 +92,6 @@ app.use((req, res, next) => {
   const port = parseInt(process.env.PORT || "5000", 10);
   const env = process.env.NODE_ENV || "development";
   httpServer.listen(port, () => {
-    log(`Server started on port ${port} in ${env} mode`, "INFO");
+    logger.info('SERVER', 'startup', 'INIT', `Server started on port ${port} in ${env} mode`);
   });  
 })();
