@@ -70,7 +70,7 @@ export default function LoginPage() {
             Welcome Back
           </CardTitle>
           <CardDescription className="text-base">
-            Manage your banks, projects, and tasks efficiently.
+            Manage your institutes, projects, and tasks efficiently.
           </CardDescription>
         </CardHeader>
         <CardContent>

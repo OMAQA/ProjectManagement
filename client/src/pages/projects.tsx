@@ -21,7 +21,7 @@ import { format } from "date-fns";
 
 const projectSchema = z.object({
   projectName: z.string().min(1, "Project name is required"),
-  bankId: z.coerce.number().min(1, "Bank is required"),
+  bankId: z.coerce.number().min(1, "Institute is required"),
   pafCode: z.string().optional(),
   projectType: z.enum(["PAF", "SUPPORT"]),
 });
@@ -47,7 +47,7 @@ export default function ProjectsPage() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-3xl font-display font-bold">Projects</h1>
-          <p className="text-muted-foreground mt-1">Track projects across all banks.</p>
+          <p className="text-muted-foreground mt-1">Track projects across all institutes.</p>
         </div>
         <Button onClick={() => { setEditingProject(null); setIsDialogOpen(true); }} className="btn-gradient">
           <Plus className="w-4 h-4 mr-2" />
@@ -58,13 +58,13 @@ export default function ProjectsPage() {
       <div className="glass-card rounded-xl p-6 border border-border/50 shadow-sm mb-6">
         <div className="flex flex-col sm:flex-row items-end gap-4">
           <div className="space-y-2 w-full sm:w-64">
-            <Label className="text-xs">Filter by Bank</Label>
+            <Label className="text-xs">Filter by Institute</Label>
             <Select onValueChange={handleFilterChange} value={filters.bankId || "all"}>
               <SelectTrigger className="h-9">
-                <SelectValue placeholder="All Banks" />
+                <SelectValue placeholder="All Institutes" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Banks</SelectItem>
+                <SelectItem value="all">All Institutes</SelectItem>
                 {banksData?.data.map((bank) => (
                   <SelectItem key={bank.bankId} value={bank.bankId.toString()}>
                     {bank.bankName}
@@ -91,7 +91,7 @@ export default function ProjectsPage() {
             <TableHeader className="bg-muted/50">
               <TableRow>
                 <TableHead>Project Name</TableHead>
-                <TableHead>Bank</TableHead>
+                <TableHead>Institute</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>PAF Code</TableHead>
                 <TableHead className="text-center">Tasks</TableHead>
@@ -221,13 +221,13 @@ function ProjectDialog({ open, onOpenChange, initialData }: { open: boolean, onO
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 pt-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>Bank</Label>
+              <Label>Institute</Label>
               <Controller
                 control={form.control}
                 name="bankId"
                 render={({ field }) => (
                   <Select onValueChange={field.onChange} value={field.value?.toString()}>
-                    <SelectTrigger><SelectValue placeholder="Select Bank" /></SelectTrigger>
+                    <SelectTrigger><SelectValue placeholder="Select Institute" /></SelectTrigger>
                     <SelectContent>
                       {banks?.data.map(bank => (
                         <SelectItem key={bank.bankId} value={bank.bankId.toString()}>{bank.bankName}</SelectItem>

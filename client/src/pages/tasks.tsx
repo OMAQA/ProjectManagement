@@ -144,11 +144,11 @@ export default function TasksPage() {
             </Select>
           </div>
           <div className="space-y-2">
-            <Label className="text-xs">Bank</Label>
+            <Label className="text-xs">Institute</Label>
             <Select onValueChange={(v) => handleFilterChange("bankId", v)} value={filters.bankId || "all"}>
-              <SelectTrigger className="h-9" data-testid="select-filter-bank"><SelectValue placeholder="All Banks" /></SelectTrigger>
+              <SelectTrigger className="h-9" data-testid="select-filter-bank"><SelectValue placeholder="All Institutes" /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Banks</SelectItem>
+                <SelectItem value="all">All Institutes</SelectItem>
                 {banksData?.data.map(b => (
                   <SelectItem key={b.bankId} value={b.bankId.toString()}>{b.bankName}</SelectItem>
                 ))}
@@ -263,7 +263,7 @@ export default function TasksPage() {
             <TableHeader className="bg-muted/50">
               <TableRow>
                 <TableHead>Description</TableHead>
-                <TableHead>Bank</TableHead>
+                <TableHead>Institute</TableHead>
                 <TableHead>Project</TableHead>
                 <TableHead>Assigned To</TableHead>
                 <TableHead>Status</TableHead>

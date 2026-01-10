@@ -38,7 +38,7 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
 
   const navItems = [
     { href: "/", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/banks", label: "Banks", icon: Building2 },
+    { href: "/banks", label: "Institutes", icon: Building2 },
     { href: "/projects", label: "Projects", icon: Briefcase },
     { href: "/tasks", label: "Tasks", icon: CheckSquare },
     { href: "/audit", label: "Audit Logs", icon: History },

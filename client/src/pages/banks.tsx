@@ -16,7 +16,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 
 const bankSchema = z.object({
-  bankName: z.string().min(1, "Bank name is required"),
+  bankName: z.string().min(1, "Institute name is required"),
   bugTrackerUrl: z.string().url("Must be a valid URL").optional().nullable().or(z.literal("")),
 });
 
@@ -29,12 +29,12 @@ export default function BanksPage() {
     <LayoutShell>
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-display font-bold">Banks</h1>
-          <p className="text-muted-foreground mt-1">Manage partner banks and their projects.</p>
+          <h1 className="text-3xl font-display font-bold">Institutes</h1>
+          <p className="text-muted-foreground mt-1">Manage partner institutes and their projects.</p>
         </div>
         <Button onClick={() => { setEditingBank(null); setIsDialogOpen(true); }} className="btn-gradient">
           <Plus className="w-4 h-4 mr-2" />
-          Add Bank
+          Add Institute
         </Button>
       </div>
 
@@ -45,7 +45,7 @@ export default function BanksPage() {
           <Table>
             <TableHeader className="bg-muted/50">
               <TableRow>
-                <TableHead>Bank Name</TableHead>
+                <TableHead>Institute Name</TableHead>
                 <TableHead className="text-center">Bug Tracker</TableHead>
                 <TableHead className="text-center">Projects</TableHead>
                 <TableHead className="text-center">Tasks</TableHead>
@@ -112,7 +112,7 @@ export default function BanksPage() {
               {data?.data.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={4} className="h-32 text-center text-muted-foreground">
-                    No banks found. Add your first one above.
+                    No institutes found. Add your first one above.
                   </TableCell>
                 </TableRow>
               )}
@@ -145,7 +145,7 @@ function BankDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
     if (initialData) {
       updateMutation.mutate({ id: initialData.id, ...data }, {
         onSuccess: () => {
-          toast({ title: "Bank updated successfully" });
+          toast({ title: "Institute updated successfully" });
           onOpenChange(false);
           form.reset();
         }
@@ -153,7 +153,7 @@ function BankDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
     } else {
       createMutation.mutate(data, {
         onSuccess: () => {
-          toast({ title: "Bank created successfully" });
+          toast({ title: "Institute created successfully" });
           onOpenChange(false);
           form.reset();
         }
@@ -165,11 +165,11 @@ function BankDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{initialData ? "Edit Bank" : "Add New Bank"}</DialogTitle>
+          <DialogTitle>{initialData ? "Edit Institute" : "Add New Institute"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 pt-4">
           <div className="space-y-2">
-            <Label>Bank Name</Label>
+            <Label>Institute Name</Label>
             <Input {...form.register("bankName")} placeholder="e.g. Chase Bank" data-testid="input-bank-name" />
             {form.formState.errors.bankName && <p className="text-xs text-destructive">{form.formState.errors.bankName.message}</p>}
           </div>
@@ -182,7 +182,7 @@ function BankDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
               {(createMutation.isPending || updateMutation.isPending) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Save Bank
+              Save Institute
             </Button>
           </div>
         </form>
@@ -210,9 +210,9 @@ function DeleteBankButton({ id }: { id: number }) {
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete Bank</DialogTitle>
+            <DialogTitle>Delete Institute</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete this bank? This will permanently delete all projects and tasks associated with this bank. This action cannot be undone.
+              Are you sure you want to delete this institute? This will permanently delete all projects and tasks associated with this institute. This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-4">
@@ -222,7 +222,7 @@ function DeleteBankButton({ id }: { id: number }) {
               onClick={() => {
                 mutate(id, {
                   onSuccess: () => {
-                    toast({ title: "Bank deleted successfully" });
+                    toast({ title: "Institute deleted successfully" });
                     setIsOpen(false);
                   },
                   onError: (err) => toast({ title: "Delete Failed", description: err.message, variant: "destructive" })
@@ -231,7 +231,7 @@ function DeleteBankButton({ id }: { id: number }) {
               disabled={isPending}
             >
               {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Delete Bank
+              Delete Institute
             </Button>
           </DialogFooter>
         </DialogContent>
