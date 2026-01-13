@@ -14,6 +14,7 @@ import fs from "fs";
 import { logger } from "./logger";
 import ExcelJS from "exceljs";
 import ldapjs from "ldapjs";
+import { notifyWatchers } from "./email-service";
 
 declare module "express-serve-static-core" {
   interface Request {
@@ -706,6 +707,33 @@ export async function registerRoutes(
       }
       
       // @ts-ignore
+      const userId = req.user.userId;
+      
+      // Track changes and create events for watchers
+      const trackedFields = [
+        { field: 'taskStatus', eventType: 'status_changed' },
+        { field: 'priority', eventType: 'priority_changed' },
+        { field: 'taskDescription', eventType: 'description_changed' },
+        { field: 'assignedTo', eventType: 'assigned_to_changed' },
+      ];
+      
+      for (const { field, eventType } of trackedFields) {
+        const oldVal = (oldTask as any)[field];
+        const newVal = (updated as any)[field];
+        if (oldVal !== newVal) {
+          await storage.createTaskEvent({
+            taskId: id,
+            eventType,
+            oldValue: oldVal || null,
+            newValue: newVal || null,
+            changedByUserId: userId,
+          });
+          // Queue notification asynchronously (non-blocking)
+          notifyWatchers(id, eventType, oldVal, newVal, userId);
+        }
+      }
+      
+      // @ts-ignore
       await logAudit('TASK', updated.taskId, 'UPDATE', JSON.stringify(oldTask), JSON.stringify(updated), req.user.email);
       logger.info('API', 'tasks.update', 'SUCCESS', 'Task updated', { taskId: id }, context);
       res.json(updated);
@@ -713,6 +741,63 @@ export async function registerRoutes(
       logger.error('API', 'tasks.update', 'ERROR', 'Failed to update task', e, context);
       const message = e.message || "Error updating";
       res.status(400).json({ message });
+    }
+  });
+
+  // Task Watch/Unwatch
+  app.post("/api/tasks/:taskId/watch", authenticateToken, async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId };
+    try {
+      const taskId = Number(req.params.taskId);
+      // @ts-ignore
+      const userId = req.user.userId;
+      
+      const task = await storage.getTask(taskId);
+      if (!task) {
+        return res.status(404).json({ message: "Task not found" });
+      }
+      
+      const isAlreadyWatching = await storage.isWatching(taskId, userId);
+      if (isAlreadyWatching) {
+        return res.json({ watching: true, message: "Already watching" });
+      }
+      
+      await storage.addWatcher(taskId, userId);
+      logger.info('API', 'tasks.watch', 'SUCCESS', 'User started watching task', { taskId, userId }, context);
+      res.json({ watching: true });
+    } catch (e: any) {
+      logger.error('API', 'tasks.watch', 'ERROR', 'Failed to watch task', e, context);
+      res.status(400).json({ message: "Error watching task" });
+    }
+  });
+
+  app.delete("/api/tasks/:taskId/watch", authenticateToken, async (req, res) => {
+    const context = { requestId: req.requestId, userId: req.user?.userId };
+    try {
+      const taskId = Number(req.params.taskId);
+      // @ts-ignore
+      const userId = req.user.userId;
+      
+      await storage.removeWatcher(taskId, userId);
+      logger.info('API', 'tasks.unwatch', 'SUCCESS', 'User stopped watching task', { taskId, userId }, context);
+      res.json({ watching: false });
+    } catch (e: any) {
+      logger.error('API', 'tasks.unwatch', 'ERROR', 'Failed to unwatch task', e, context);
+      res.status(400).json({ message: "Error unwatching task" });
+    }
+  });
+
+  app.get("/api/tasks/:taskId/watch", authenticateToken, async (req, res) => {
+    try {
+      const taskId = Number(req.params.taskId);
+      // @ts-ignore
+      const userId = req.user.userId;
+      
+      const isWatching = await storage.isWatching(taskId, userId);
+      const watchers = await storage.getTaskWatchers(taskId);
+      res.json({ watching: isWatching, watcherCount: watchers.length });
+    } catch (e: any) {
+      res.status(400).json({ message: "Error checking watch status" });
     }
   });
 
@@ -913,6 +998,19 @@ export async function registerRoutes(
         commentText: input.commentText,
         commentedBy: user?.email || user?.name || 'Unknown'
       });
+      
+      // Create event and notify watchers for comment
+      // @ts-ignore
+      const userId = req.user.userId;
+      await storage.createTaskEvent({
+        taskId,
+        eventType: 'comment_added',
+        oldValue: null,
+        newValue: input.commentText.substring(0, 100),
+        changedByUserId: userId,
+      });
+      notifyWatchers(taskId, 'comment_added', null, input.commentText.substring(0, 100), userId);
+      
       logger.info('API', 'comments.create', 'SUCCESS', 'Comment created', { taskId, commentId: comment.commentId }, context);
       res.status(201).json(comment);
     } catch (e: any) {

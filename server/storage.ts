@@ -1,9 +1,9 @@
 
 import { 
-  users, banks, projects, tasks, taskComments, auditLogs, projectAttachments,
+  users, banks, projects, tasks, taskComments, auditLogs, projectAttachments, taskWatchers, taskEvents,
   type User, type InsertUser, type InsertBank, type InsertProject, type InsertTask, type InsertTaskComment, type InsertAuditLog,
   type Bank, type Project, type Task, type TaskComment, type AuditLog, type BankWithCounts, type ProjectWithCounts,
-  type ProjectAttachment, type InsertProjectAttachment
+  type ProjectAttachment, type InsertProjectAttachment, type TaskWatcher, type InsertTaskWatcher, type TaskEvent, type InsertTaskEvent
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, asc, count, and, sql, ilike, gte, lte, inArray } from "drizzle-orm";
@@ -57,6 +57,16 @@ export interface IStorage {
   createAttachment(attachment: InsertProjectAttachment): Promise<ProjectAttachment>;
   getAttachment(id: number): Promise<ProjectAttachment | undefined>;
   deleteAttachment(id: number): Promise<void>;
+
+  // Task Watchers
+  getTaskWatchers(taskId: number): Promise<(TaskWatcher & { user: User })[]>;
+  isWatching(taskId: number, userId: number): Promise<boolean>;
+  addWatcher(taskId: number, userId: number): Promise<TaskWatcher>;
+  removeWatcher(taskId: number, userId: number): Promise<void>;
+
+  // Task Events
+  createTaskEvent(event: InsertTaskEvent): Promise<TaskEvent>;
+  getTaskEvents(taskId: number): Promise<TaskEvent[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -618,6 +628,53 @@ export class DatabaseStorage implements IStorage {
       logger.functionExit('STORAGE', 'deleteAttachment', false, Date.now() - start, error);
       throw error;
     }
+  }
+
+  // Task Watchers
+  async getTaskWatchers(taskId: number): Promise<(TaskWatcher & { user: User })[]> {
+    const result = await db.select({
+      id: taskWatchers.id,
+      taskId: taskWatchers.taskId,
+      userId: taskWatchers.userId,
+      createdAt: taskWatchers.createdAt,
+      user: users,
+    })
+    .from(taskWatchers)
+    .innerJoin(users, eq(taskWatchers.userId, users.userId))
+    .where(eq(taskWatchers.taskId, taskId));
+    
+    return result.map(r => ({
+      id: r.id,
+      taskId: r.taskId,
+      userId: r.userId,
+      createdAt: r.createdAt,
+      user: r.user,
+    }));
+  }
+
+  async isWatching(taskId: number, userId: number): Promise<boolean> {
+    const [result] = await db.select().from(taskWatchers)
+      .where(and(eq(taskWatchers.taskId, taskId), eq(taskWatchers.userId, userId)));
+    return !!result;
+  }
+
+  async addWatcher(taskId: number, userId: number): Promise<TaskWatcher> {
+    const [watcher] = await db.insert(taskWatchers).values({ taskId, userId }).returning();
+    return watcher;
+  }
+
+  async removeWatcher(taskId: number, userId: number): Promise<void> {
+    await db.delete(taskWatchers).where(and(eq(taskWatchers.taskId, taskId), eq(taskWatchers.userId, userId)));
+  }
+
+  // Task Events
+  async createTaskEvent(event: InsertTaskEvent): Promise<TaskEvent> {
+    const [newEvent] = await db.insert(taskEvents).values(event).returning();
+    return newEvent;
+  }
+
+  async getTaskEvents(taskId: number): Promise<TaskEvent[]> {
+    return db.select().from(taskEvents).where(eq(taskEvents.taskId, taskId)).orderBy(desc(taskEvents.createdAt));
   }
 }
 
