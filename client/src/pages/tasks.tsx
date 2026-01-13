@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTasks, useCreateTask, useUpdateTask, useDeleteTask, useTaskComments, useCreateComment } from "@/hooks/use-tasks";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useProjects } from "@/hooks/use-projects";
 import { useUsers } from "@/hooks/use-users";
 import { useBanks } from "@/hooks/use-banks";
@@ -13,7 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Plus, Pencil, Trash2, Loader2, Rocket, MessageSquare, Download } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, Rocket, MessageSquare, Download, Eye, EyeOff } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -327,7 +329,8 @@ export default function TasksPage() {
                     </Button>
                   </TableCell>
                   <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
+                    <div className="flex justify-end gap-1">
+                      <WatchButton taskId={task.taskId} />
                       <Button variant="ghost" size="icon" onClick={() => { setEditingTask(task); setIsDialogOpen(true); }} data-testid={`button-edit-${task.taskId}`}>
                         <Pencil className="w-4 h-4 text-muted-foreground hover:text-primary" />
                       </Button>
@@ -648,5 +651,70 @@ function DeleteTaskButton({ id }: { id: number }) {
     >
       <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive" />
     </Button>
+  );
+}
+
+function WatchButton({ taskId }: { taskId: number }) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  
+  const { data, isLoading } = useQuery<{ watching: boolean; watcherCount: number }>({
+    queryKey: ['/api/tasks', taskId, 'watch'],
+    queryFn: async () => {
+      const token = localStorage.getItem("token");
+      const res = await fetch(`/api/tasks/${taskId}/watch`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error("Failed to get watch status");
+      return res.json();
+    },
+  });
+
+  const watchMutation = useMutation({
+    mutationFn: async (watch: boolean) => {
+      const token = localStorage.getItem("token");
+      const res = await fetch(`/api/tasks/${taskId}/watch`, {
+        method: watch ? 'POST' : 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error("Failed to update watch status");
+      return res.json();
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ['/api/tasks', taskId, 'watch'] });
+      toast({ 
+        title: result.watching ? "Watching task" : "Stopped watching",
+        description: result.watching ? "You'll receive email notifications for updates" : "You won't receive notifications for this task"
+      });
+    },
+    onError: () => {
+      toast({ title: "Error", description: "Failed to update watch status", variant: "destructive" });
+    }
+  });
+
+  const isWatching = data?.watching ?? false;
+  const watcherCount = data?.watcherCount ?? 0;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button 
+          variant="ghost" 
+          size="icon" 
+          disabled={isLoading || watchMutation.isPending}
+          onClick={() => watchMutation.mutate(!isWatching)}
+          data-testid={`button-watch-${taskId}`}
+        >
+          {isWatching ? (
+            <Eye className="w-4 h-4 text-primary" />
+          ) : (
+            <EyeOff className="w-4 h-4 text-muted-foreground hover:text-primary" />
+          )}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        <p>{isWatching ? "Unwatch task" : "Watch task"}{watcherCount > 0 && ` (${watcherCount} watching)`}</p>
+      </TooltipContent>
+    </Tooltip>
   );
 }
