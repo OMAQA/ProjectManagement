@@ -96,6 +96,27 @@ export const auditLogs = pgTable("audit_logs", {
   changedAt: timestamp("changed_at").defaultNow().notNull(),
 });
 
+// 8. Task Watchers (Jira-style watch feature)
+export const taskWatchers = pgTable("task_watchers", {
+  id: serial("id").primaryKey(),
+  taskId: integer("task_id").notNull().references(() => tasks.taskId, { onDelete: 'cascade' }),
+  userId: integer("user_id").notNull().references(() => users.userId, { onDelete: 'cascade' }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => ({
+  uniqueWatcher: unique("uq_task_watcher").on(t.taskId, t.userId),
+}));
+
+// 9. Task Events (for notification tracking)
+export const taskEvents = pgTable("task_events", {
+  id: serial("id").primaryKey(),
+  taskId: integer("task_id").notNull().references(() => tasks.taskId, { onDelete: 'cascade' }),
+  eventType: varchar("event_type", { length: 50 }).notNull(), // 'status_changed', 'priority_changed', 'description_changed', 'comment_added'
+  oldValue: text("old_value"),
+  newValue: text("new_value"),
+  changedByUserId: integer("changed_by_user_id").notNull().references(() => users.userId),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // ==========================================
 // RELATIONS
 // ==========================================
@@ -117,6 +138,16 @@ export const taskCommentsRelations = relations(taskComments, ({ one }) => ({
   task: one(tasks, { fields: [taskComments.taskId], references: [tasks.taskId] }),
 }));
 
+export const taskWatchersRelations = relations(taskWatchers, ({ one }) => ({
+  task: one(tasks, { fields: [taskWatchers.taskId], references: [tasks.taskId] }),
+  user: one(users, { fields: [taskWatchers.userId], references: [users.userId] }),
+}));
+
+export const taskEventsRelations = relations(taskEvents, ({ one }) => ({
+  task: one(tasks, { fields: [taskEvents.taskId], references: [tasks.taskId] }),
+  changedBy: one(users, { fields: [taskEvents.changedByUserId], references: [users.userId] }),
+}));
+
 // ==========================================
 // ZOD SCHEMAS
 // ==========================================
@@ -128,6 +159,8 @@ export const insertProjectSchema = createInsertSchema(projects).omit({ projId: t
 export const insertTaskSchema = createInsertSchema(tasks).omit({ taskId: true, createdAt: true, updatedAt: true });
 export const insertCommentSchema = createInsertSchema(taskComments).omit({ commentId: true, createdAt: true });
 export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({ auditId: true, changedAt: true });
+export const insertTaskWatcherSchema = createInsertSchema(taskWatchers).omit({ id: true, createdAt: true });
+export const insertTaskEventSchema = createInsertSchema(taskEvents).omit({ id: true, createdAt: true });
 
 // ==========================================
 // TYPES
@@ -153,6 +186,12 @@ export type InsertProjectAttachment = z.infer<typeof insertProjectAttachmentSche
 
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
+
+export type TaskWatcher = typeof taskWatchers.$inferSelect;
+export type InsertTaskWatcher = z.infer<typeof insertTaskWatcherSchema>;
+
+export type TaskEvent = typeof taskEvents.$inferSelect;
+export type InsertTaskEvent = z.infer<typeof insertTaskEventSchema>;
 
 // Auth Config Type
 export type AuthConfig = {
