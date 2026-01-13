@@ -271,7 +271,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateProject(id: number, project: Partial<InsertProject>): Promise<Project | undefined> {
-    const [updated] = await db.update(projects).set(project).where(eq(projects.projId, id)).returning();
+    const updateData = { ...project };
+    if (updateData.projectType === 'SUPPORT') {
+      updateData.pafCode = null;
+    }
+    const [updated] = await db.update(projects).set(updateData).where(eq(projects.projId, id)).returning();
     return updated;
   }
 

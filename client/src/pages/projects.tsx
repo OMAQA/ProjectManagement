@@ -186,9 +186,15 @@ function ProjectDialog({ open, onOpenChange, initialData }: { open: boolean, onO
     } : undefined
   });
 
+  const projectType = form.watch("projectType");
+
   const onSubmit = (data: z.infer<typeof projectSchema>) => {
+    const submissionData = {
+      ...data,
+      pafCode: data.projectType === 'SUPPORT' ? null : (data.pafCode || null)
+    };
     if (initialData) {
-      updateMutation.mutate({ id: initialData.projId, ...data }, {
+      updateMutation.mutate({ id: initialData.projId, ...submissionData }, {
         onSuccess: () => {
           toast({ title: "Project updated" });
           onOpenChange(false);
@@ -263,10 +269,12 @@ function ProjectDialog({ open, onOpenChange, initialData }: { open: boolean, onO
             {form.formState.errors.projectName && <p className="text-xs text-destructive">{form.formState.errors.projectName.message}</p>}
           </div>
 
-          <div className="space-y-2">
-            <Label>PAF Code</Label>
-            <Input {...form.register("pafCode")} placeholder="e.g. PAF-2024-001" />
-          </div>
+          {projectType === 'PAF' && (
+            <div className="space-y-2">
+              <Label>PAF Code</Label>
+              <Input {...form.register("pafCode")} placeholder="e.g. PAF-2024-001" />
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-4">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
