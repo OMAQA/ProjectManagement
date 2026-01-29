@@ -138,7 +138,9 @@ New-Item -Path "C:\inetpub\wwwroot\projectmanagement\iisnode" -ItemType Director
 Copy these from your development machine to `C:\inetpub\wwwroot\projectmanagement\`:
 
 ```
-├── dist/                  (compiled backend and frontend)
+├── dist/
+│   ├── index.cjs          (compiled backend entry point)
+│   └── public/            (compiled frontend static files)
 ├── node_modules/          (or run npm install on server)
 ├── package.json
 ├── package-lock.json
@@ -216,7 +218,7 @@ Create `C:\inetpub\wwwroot\projectmanagement\web.config`:
     
     <!-- Handler for Node.js via iisnode -->
     <handlers>
-      <add name="iisnode" path="dist/index.js" verb="*" modules="iisnode" />
+      <add name="iisnode" path="dist/index.cjs" verb="*" modules="iisnode" />
     </handlers>
     
     <!-- URL Rewrite rules -->
@@ -237,7 +239,7 @@ Create `C:\inetpub\wwwroot\projectmanagement\web.config`:
           <conditions>
             <add input="{REQUEST_FILENAME}" matchType="IsFile" negate="true" />
           </conditions>
-          <action type="Rewrite" url="dist/index.js" />
+          <action type="Rewrite" url="dist/index.cjs" />
         </rule>
       </rules>
     </rewrite>
@@ -252,7 +254,7 @@ Create `C:\inetpub\wwwroot\projectmanagement\web.config`:
       debuggingEnabled="false"
       devErrorsEnabled="true"
       flushResponse="false"
-      watchedFiles="web.config;*.js"
+      watchedFiles="web.config;*.js;*.cjs"
       enableXFF="true"
     />
     
@@ -274,6 +276,26 @@ Create `C:\inetpub\wwwroot\projectmanagement\web.config`:
     <directoryBrowse enabled="false" />
     
   </system.webServer>
+  
+  <!-- Environment Variables for Node.js process -->
+  <appSettings>
+    <!-- Note: PORT is managed by iisnode automatically (named pipe) -->
+    <!-- Do NOT set PORT here - iisnode provides it -->
+    <add key="NODE_ENV" value="production" />
+    <add key="DATABASE_URL" value="postgresql://username:password@hostname:5432/database_name" />
+    <add key="JWT_SECRET" value="your-32-character-minimum-secret-key" />
+    <add key="AUTH_MODE" value="LOCAL" />
+    <add key="LDAP_URL" value="ldaps://your-ldap-server:636" />
+    <add key="LDAP_IP" value="192.168.43.25" />
+    <add key="UPLOAD_DIR" value="uploads" />
+    <add key="MAX_FILE_SIZE" value="10485760" />
+    <add key="SMTP_HOST" value="smtp.your-domain.com" />
+    <add key="SMTP_PORT" value="587" />
+    <add key="SMTP_USER" value="your-email@domain.com" />
+    <add key="SMTP_PASS" value="your-smtp-password" />
+    <add key="SMTP_FROM" value="notifications@domain.com" />
+    <add key="APP_URL" value="https://your-public-url.com" />
+  </appSettings>
   
   <!-- Custom error pages disabled for debugging -->
   <system.web>
@@ -358,11 +380,15 @@ JWT_SECRET=your-32-character-minimum-secret-key
 AUTH_MODE=LOCAL
 
 # Server
-PORT=5566
+# NOTE: PORT is NOT needed for IIS/iisnode deployment
+# iisnode automatically provides PORT as a named pipe
+# Only set PORT if running standalone (npm start)
+# PORT=5000
 NODE_ENV=production
 
 # LDAP (only if AUTH_MODE=LDAP)
 LDAP_URL=ldaps://your-ldap-server:636
+LDAP_IP=192.168.43.25
 
 # File Uploads
 UPLOAD_DIR=uploads
@@ -378,6 +404,17 @@ SMTP_FROM=notifications@domain.com
 # Application URL (for email links)
 APP_URL=https://your-public-url.com
 ```
+
+### 7.1.1 Important Note About PORT Under IIS
+
+**When deploying to IIS/iisnode:**
+- **Do NOT set PORT in .env** - iisnode automatically provides PORT as a named pipe string (e.g., `\\.\pipe\iisnode-...`)
+- The application code handles both numeric ports (standalone) and named pipes (iisnode)
+- Your web.config `<appSettings>` section should NOT include PORT
+
+**When running standalone (npm start):**
+- You can set `PORT=5000` in .env for standalone testing
+- The application will parse it as a number and listen on that TCP port
 
 ### 7.2 Protect .env File
 
@@ -582,8 +619,8 @@ Use this checklist to diagnose HTTP 500 errors:
 | 5 | **App Pool identity lacks folder permission** | Check iisnode folder for log files | Run permission commands from Section 6 |
 | 6 | **web.config syntax error** | IIS Manager → site → double-click any feature | Fix XML errors shown |
 | 7 | **Missing node_modules** | Check if folder exists and has content | Run `npm install` in app folder |
-| 8 | **Entry point file missing** | Check if `dist/index.js` exists | Run build or verify path in web.config |
-| 9 | **Port already in use** | Run `netstat -ano | findstr :5566` | Change PORT in .env or stop conflicting process |
+| 8 | **Entry point file missing** | Check if `dist/index.cjs` exists | Run build or verify path in web.config |
+| 9 | **PORT parsing error (NaN)** | Check iisnode logs for "ERR_SOCKET_BAD_PORT" | Ensure code handles iisnode's named pipe PORT correctly |
 | 10 | **Missing .env file** | Check if file exists in app root | Create .env with required variables |
 | 11 | **Invalid DATABASE_URL** | Check .env, test PostgreSQL connection | Fix connection string, ensure DB is accessible |
 | 12 | **URL Rewrite module not installed** | IIS Manager → site → look for "URL Rewrite" | Install URL Rewrite module |
@@ -612,7 +649,7 @@ Follow this exact sequence:
 
 ```cmd
 cd C:\inetpub\wwwroot\projectmanagement
-node dist/index.js
+node dist/index.cjs
 ```
 
 - **If it fails here**: The problem is your Node.js app, not IIS
@@ -654,10 +691,10 @@ node --version
 
 # 2. Can Node run the app directly?
 cd C:\inetpub\wwwroot\projectmanagement
-node -e "require('./dist/index.js')"
+node -e "require('./dist/index.cjs')"
 
 # 3. Does the entry point exist?
-Test-Path "C:\inetpub\wwwroot\projectmanagement\dist\index.js"
+Test-Path "C:\inetpub\wwwroot\projectmanagement\dist\index.cjs"
 
 # 4. Are modules installed?
 Test-Path "C:\inetpub\wwwroot\projectmanagement\node_modules"
@@ -703,10 +740,18 @@ Try accessing the site and immediately check logs.
 Create a test file `C:\inetpub\wwwroot\projectmanagement\test.js`:
 ```javascript
 const http = require('http');
-http.createServer((req, res) => {
+const portEnv = process.env.PORT;
+const server = http.createServer((req, res) => {
     res.writeHead(200, {'Content-Type': 'text/plain'});
     res.end('iisnode is working!');
-}).listen(process.env.PORT);
+});
+
+// Handle PORT correctly (numeric or named pipe)
+if (!portEnv || /^\d+$/.test(portEnv)) {
+    server.listen(portEnv || 5000);
+} else {
+    server.listen(portEnv); // Named pipe for iisnode
+}
 ```
 
 Update web.config handler temporarily:
