@@ -142,7 +142,8 @@ Copy these from your development machine to `C:\inetpub\wwwroot\projectmanagemen
 ├── node_modules/          (or run npm install on server)
 ├── package.json
 ├── package-lock.json
-├── drizzle/               (database migrations)
+├── shared/                (contains schema.ts for database)
+├── drizzle.config.ts      (database configuration)
 ├── uploads/               (empty directory for file uploads)
 ├── .env                   (create this - see Section 7)
 └── web.config             (create this - see Section 5)
