@@ -125,11 +125,11 @@ async function authenticateLDAP(email: string, password: string): Promise<{ succ
 
   const LDAP_URL = process.env.LDAP_URL || `ldaps://${process.env.LDAP_IP || '192.168.43.25'}:636`;
   
-  if (!LDAP_URL.startsWith('ldaps://')) {
-    logger.functionExit('AUTH', 'authenticateLDAP', false, Date.now() - start, 
-      { error: 'LDAP_URL must use ldaps:// protocol' }, context);
-    return { success: false, isConnectionError: true };
-  }
+  // if (!LDAP_URL.startsWith('ldaps://')) {
+  //   logger.functionExit('AUTH', 'authenticateLDAP', false, Date.now() - start, 
+  //     { error: 'LDAP_URL must use ldaps:// protocol' }, context);
+  //   return { success: false, isConnectionError: true };
+  // }
 
   return new Promise((resolve) => {
     const client = ldapjs.createClient({
