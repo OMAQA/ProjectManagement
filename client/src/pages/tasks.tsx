@@ -29,7 +29,7 @@ const taskSchema = z.object({
   taskDescription: z.string().min(1, "Description is required"),
   assignedTo: z.string().optional(),
   priority: z.enum(["Low", "Medium", "High", "Critical"]),
-  taskStatus: z.enum(["Open", "In Progress", "On Hold", "Completed"]),
+  taskStatus: z.enum(["Open", "In Progress", "On Hold", "Completed", "Review"]),
   startDate: z.string().optional(),
   dueDate: z.string().optional(),
   releaseDate: z.string().optional(),
@@ -87,6 +87,7 @@ export default function TasksPage() {
     switch(s) {
       case 'Completed': return 'bg-green-500/10 text-green-600 dark:text-green-400';
       case 'In Progress': return 'bg-blue-500/10 text-blue-600 dark:text-blue-400';
+      case 'Review': return 'bg-purple-500/10 text-purple-600 dark:text-purple-400';
       case 'On Hold': return 'bg-gray-500/10 text-gray-600 dark:text-gray-400';
       default: return 'bg-slate-500/10 text-slate-600 dark:text-slate-400';
     }
@@ -128,6 +129,7 @@ export default function TasksPage() {
                 <SelectItem value="all">All Statuses</SelectItem>
                 <SelectItem value="Open">Open</SelectItem>
                 <SelectItem value="In Progress">In Progress</SelectItem>
+                <SelectItem value="Review">Review</SelectItem>
                 <SelectItem value="On Hold">On Hold</SelectItem>
                 <SelectItem value="Completed">Completed</SelectItem>
               </SelectContent>
@@ -524,6 +526,7 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
                       <SelectContent>
                         <SelectItem value="Open">Open</SelectItem>
                         <SelectItem value="In Progress">In Progress</SelectItem>
+                        <SelectItem value="Review">Review</SelectItem>
                         <SelectItem value="On Hold">On Hold</SelectItem>
                         <SelectItem value="Completed">Completed</SelectItem>
                       </SelectContent>
