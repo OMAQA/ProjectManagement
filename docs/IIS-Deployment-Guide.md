@@ -21,6 +21,8 @@ This guide provides step-by-step instructions for deploying a Node.js Express ap
 11. [If You Still Get 500 - Diagnostic Flow](#11-if-you-still-get-500---diagnostic-flow)
 12. [LDAPS Configuration](#12-ldaps-configuration)
 13. [Validation Checklist](#13-validation-checklist)
+14. [Deploying Updates (Incremental)](#14-deploying-updates-incremental)
+15. [Remote Deployment & Access](#15-remote-deployment--access)
 
 ---
 
@@ -285,6 +287,7 @@ Create `C:\inetpub\wwwroot\projectmanagement\web.config`:
     <add key="DATABASE_URL" value="postgresql://username:password@hostname:5432/database_name" />
     <add key="JWT_SECRET" value="your-32-character-minimum-secret-key" />
     <add key="AUTH_MODE" value="LOCAL" />
+    <add key="ADMIN_EMAILS" value="admin@example.com,manager@example.com" />
     <add key="LDAP_URL" value="ldaps://your-ldap-server:636" />
     <add key="LDAP_IP" value="192.168.43.25" />
     <add key="UPLOAD_DIR" value="uploads" />
@@ -378,6 +381,7 @@ DATABASE_URL=postgresql://username:password@hostname:5432/database_name
 # Authentication
 JWT_SECRET=your-32-character-minimum-secret-key
 AUTH_MODE=LOCAL
+ADMIN_EMAILS=admin@example.com,manager@example.com
 
 # Server
 # NOTE: PORT is NOT needed for IIS/iisnode deployment
@@ -872,5 +876,52 @@ Test-NetConnection -ComputerName "db-host" -Port 5432
 
 ---
 
-*Document Version: 2.0*  
-*Last Updated: January 2026*
+
+---
+
+## 14. Deploying Updates (Incremental)
+
+Once the initial deployment is complete, you will often need to push smaller updates. You do **not** need to redo the entire installation process.
+
+### Step 1: Run the Build (Locally)
+1.  Run `npm run build` locally.
+2.  This generates a fresh `dist/` folder.
+
+### Step 2: Stop the IIS Site
+You must stop the site before you can overwrite the files, or IIS will throw a "File in use" error.
+
+### Step 3: Replace the Dist Folder
+1.  Delete the old `dist/` folder on the production server.
+2.  Copy your new local `dist/` folder to the server.
+
+### Step 4: Database Logic Refinement
+If you've modified `shared/schema.ts`, run `npm run db:push` from the remote server's project directory after stopping the site.
+
+### Step 5: Start the Site
+Restart the site in IIS Manager.
+
+---
+
+## 15. Remote Deployment & Access
+
+### 15.1 Secure Connection (RDP vs. VPN)
+-   **VPN**: Connect to your organization's VPN before accessing the remote server via RDP (Remote Desktop Protocol).
+-   **RDP Port**: Ensure port 3389 is closed to the public internet and only reachable via VPN.
+
+### 15.2 File Transfer Methods
+-   **RDP Copy/Paste**: Simplest for small updates (Copy a folder locally, paste into RDP window).
+-   **Shared Drive**: Map a local drive in RDP properties before connecting.
+-   **External Tools**: Use **WinSCP** or **FileZilla** if the server has an SFTP listener.
+
+### 15.3 Firewall Configuration
+-   **Port 80/443**: Must be open in Windows Firewall for public/internal access to the site.
+-   **Database Port (5432)**: Must be open *only* to the application server if PostgreSQL is on a separate machine.
+
+### 15.4 Remote Monitoring
+-   Check logs remotely using PowerShell (as described in Section 8).
+-   Use **Windows Performance Monitor** to track CPU/RAM usage of Node.js processes.
+
+---
+
+*Document Version: 2.1*  
+*Last Updated: March 2026*
