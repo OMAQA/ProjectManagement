@@ -89,7 +89,7 @@ app.use((req, res, next) => {
     await setupVite(httpServer, app);
   }
 
-  const port = parseInt(process.env.PORT || "5000", 10);
+  const port = process.env.PORT || "5000";
   const env = process.env.NODE_ENV || "development";
   httpServer.listen(port, () => {
     logger.info('SERVER', 'startup', 'INIT', `Server started on port ${port} in ${env} mode`);
