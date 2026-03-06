@@ -199,6 +199,23 @@ function validateTaskDates(dates: { appReceivedDate?: string | null; startDate?:
   }
 }
 
+// --- PERMISSION SYSTEM ---
+export function isAdmin(email: string | undefined | null): boolean {
+  if (!email) return false;
+  const adminEmails = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map(e => e.trim().toLowerCase())
+    .filter(e => e.length > 0);
+  return adminEmails.includes(email.toLowerCase());
+}
+
+export const requireAdmin = (req: Request, res: Response, next: NextFunction) => {
+  if (!req.user || !isAdmin(req.user.email)) {
+    return res.status(403).json({ message: 'Admin access required' });
+  }
+  next();
+};
+
 // Middleware for JWT verification
 const authenticateToken = (req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
@@ -427,6 +444,19 @@ export async function registerRoutes(
   // APP ROUTES (Protected)
   // ==========================================
 
+  // Permissions info
+  app.get('/api/auth/permissions', authenticateToken, async (req, res) => {
+    try {
+      if (!req.user || !req.user.email) return res.json({ isAdmin: false, assignedTaskIds: [] });
+      const userIsAdmin = isAdmin(req.user.email);
+      const { data: tasks } = await storage.getTasks({ assignedTo: req.user.email }, 1, 1000);
+      const assignedTaskIds = tasks.map(t => t.taskId);
+      res.json({ isAdmin: userIsAdmin, assignedTaskIds });
+    } catch (e) {
+      res.status(500).json({ isAdmin: false, assignedTaskIds: [] });
+    }
+  });
+
   // Users
   app.get(api.users.list.path, authenticateToken, async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
@@ -463,7 +493,7 @@ export async function registerRoutes(
     res.json({ ...result, page, limit });
   });
 
-  app.post(api.banks.create.path, authenticateToken, async (req, res) => {
+  app.post(api.banks.create.path, authenticateToken, requireAdmin, async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const input = api.banks.create.input.parse(req.body);
@@ -499,7 +529,7 @@ export async function registerRoutes(
     }
   });
 
-  app.put(api.banks.update.path, authenticateToken, async (req, res) => {
+  app.put(api.banks.update.path, authenticateToken, requireAdmin, async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const input = api.banks.update.input.parse(req.body);
@@ -523,7 +553,7 @@ export async function registerRoutes(
     }
   });
 
-  app.put(api.projects.update.path, authenticateToken, async (req, res) => {
+  app.put(api.projects.update.path, authenticateToken, requireAdmin, async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const input = api.projects.update.input.parse(req.body);
@@ -552,7 +582,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete(api.projects.delete.path, authenticateToken, async (req, res) => {
+  app.delete(api.projects.delete.path, authenticateToken, requireAdmin, async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const id = Number(req.params.id);
@@ -589,7 +619,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete(api.banks.delete.path, authenticateToken, async (req, res) => {
+  app.delete(api.banks.delete.path, authenticateToken, requireAdmin, async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const id = Number(req.params.id);
@@ -622,7 +652,7 @@ export async function registerRoutes(
     res.json({ ...result, page, limit });
   });
 
-  app.post(api.projects.create.path, authenticateToken, async (req, res) => {
+  app.post(api.projects.create.path, authenticateToken, requireAdmin, async (req, res) => {
     try {
       const input = api.projects.create.input.parse(req.body);
       // Logic: One SUPPORT per bank, Unique PAF per bank
@@ -658,7 +688,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post(api.tasks.create.path, authenticateToken, async (req, res) => {
+  app.post(api.tasks.create.path, authenticateToken, requireAdmin, async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const input = api.tasks.create.input.parse(req.body);
@@ -679,7 +709,7 @@ export async function registerRoutes(
     }
   });
 
-  app.put(api.tasks.update.path, authenticateToken, async (req, res) => {
+  app.put(api.tasks.update.path, authenticateToken, requireAdmin, async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const input = api.tasks.update.input.parse(req.body);
@@ -801,7 +831,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete(api.tasks.delete.path, authenticateToken, async (req, res) => {
+  app.delete(api.tasks.delete.path, authenticateToken, requireAdmin, async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const id = Number(req.params.id);
@@ -989,8 +1019,17 @@ export async function registerRoutes(
   app.post(api.comments.create.path, authenticateToken, async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
-      const input = api.comments.create.input.parse(req.body);
       const taskId = Number(req.params.taskId);
+      
+      // Permission check: Admin or assigned to this task
+      if (!isAdmin(req.user?.email)) {
+        const task = await storage.getTask(taskId);
+        if (!task || task.assignedTo !== req.user?.email) {
+          return res.status(403).json({ message: "You can only comment on tasks assigned to you" });
+        }
+      }
+
+      const input = api.comments.create.input.parse(req.body);
       logger.info('API', 'comments.create', 'REQUEST', 'Create comment', { taskId }, context);
       const user = req.user;
       const comment = await storage.createComment({
@@ -1034,7 +1073,7 @@ export async function registerRoutes(
   });
 
   // Audit
-  app.get(api.audit.list.path, authenticateToken, async (req, res) => {
+  app.get(api.audit.list.path, authenticateToken, requireAdmin, async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const page = Number(req.query.page) || 1;
@@ -1076,7 +1115,7 @@ export async function registerRoutes(
   });
 
   // Upload attachments to a project
-  app.post("/api/projects/:projectId/attachments", authenticateToken, upload.array('files', 10), async (req, res) => {
+  app.post("/api/projects/:projectId/attachments", authenticateToken, requireAdmin, upload.array('files', 10), async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const projectId = Number(req.params.projectId);
@@ -1163,7 +1202,7 @@ export async function registerRoutes(
   });
 
   // Delete attachment
-  app.delete("/api/attachments/:id", authenticateToken, async (req, res) => {
+  app.delete("/api/attachments/:id", authenticateToken, requireAdmin, async (req, res) => {
     const context = { requestId: req.requestId, userId: req.user?.userId, email: req.user?.email };
     try {
       const id = Number(req.params.id);

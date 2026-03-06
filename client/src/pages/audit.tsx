@@ -1,11 +1,27 @@
 import { useAuditLogs } from "@/hooks/use-audit";
+import { Loader2, History, ShieldAlert } from "lucide-react";
+import { format } from "date-fns";
+import { usePermissions } from "@/hooks/use-permissions";
 import { LayoutShell } from "@/components/layout-shell";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Loader2, History } from "lucide-react";
-import { format } from "date-fns";
 
 export default function AuditPage() {
   const { data, isLoading } = useAuditLogs();
+  const permissions = usePermissions();
+
+  if (!permissions.isLoading && !permissions.isAdmin) {
+    return (
+      <LayoutShell>
+        <div className="flex flex-col items-center justify-center h-[calc(100vh-200px)] space-y-4">
+          <div className="w-16 h-16 rounded-full bg-destructive/10 flex items-center justify-center text-destructive">
+            <ShieldAlert className="w-8 h-8" />
+          </div>
+          <h2 className="text-2xl font-display font-bold">Access Denied</h2>
+          <p className="text-muted-foreground">You do not have permission to view system audit logs.</p>
+        </div>
+      </LayoutShell>
+    );
+  }
 
   return (
     <LayoutShell>

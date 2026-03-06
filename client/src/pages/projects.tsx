@@ -2,6 +2,7 @@ import { useState, useRef } from "react";
 import { Link } from "wouter";
 import { useProjects, useCreateProject, useUpdateProject, useDeleteProject } from "@/hooks/use-projects";
 import { useBanks } from "@/hooks/use-banks";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useAttachments, useUploadAttachments, useDeleteAttachment } from "@/hooks/use-attachments";
 import { LayoutShell } from "@/components/layout-shell";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,7 @@ export default function ProjectsPage() {
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [attachmentsProjectId, setAttachmentsProjectId] = useState<number | null>(null);
   const { data: banksData } = useBanks();
+  const permissions = usePermissions();
 
   const handleFilterChange = (bankId: string) => {
     setFilters({ bankId: bankId === "all" ? undefined : bankId });
@@ -49,7 +51,7 @@ export default function ProjectsPage() {
           <h1 className="text-3xl font-display font-bold">Projects</h1>
           <p className="text-muted-foreground mt-1">Track projects across all institutes.</p>
         </div>
-        <Button onClick={() => { setEditingProject(null); setIsDialogOpen(true); }} className="btn-gradient">
+        <Button onClick={() => { setEditingProject(null); setIsDialogOpen(true); }} className="btn-gradient" disabled={!permissions.isAdmin}>
           <Plus className="w-4 h-4 mr-2" />
           New Project
         </Button>
@@ -135,7 +137,7 @@ export default function ProjectsPage() {
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-2">
-                      <Button variant="ghost" size="icon" onClick={() => { setEditingProject(project); setIsDialogOpen(true); }}>
+                      <Button variant="ghost" size="icon" onClick={() => { setEditingProject(project); setIsDialogOpen(true); }} disabled={!permissions.isAdmin}>
                         <Pencil className="w-4 h-4 text-muted-foreground hover:text-primary" />
                       </Button>
                       <DeleteProjectButton id={project.projId} />
@@ -174,6 +176,7 @@ function ProjectDialog({ open, onOpenChange, initialData }: { open: boolean, onO
   const createMutation = useCreateProject();
   const updateMutation = useUpdateProject();
   const { data: banks } = useBanks(); // Need list of banks for select
+  const permissions = usePermissions();
   
   const form = useForm<z.infer<typeof projectSchema>>({
     resolver: zodResolver(projectSchema),
@@ -278,7 +281,7 @@ function ProjectDialog({ open, onOpenChange, initialData }: { open: boolean, onO
 
           <div className="flex justify-end gap-2 pt-4">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
+            <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending || !permissions.isAdmin}>
               {(createMutation.isPending || updateMutation.isPending) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Save Project
             </Button>
@@ -292,6 +295,7 @@ function ProjectDialog({ open, onOpenChange, initialData }: { open: boolean, onO
 function DeleteProjectButton({ id }: { id: number }) {
   const { mutate, isPending } = useDeleteProject();
   const { toast } = useToast();
+  const permissions = usePermissions();
   const [isOpen, setIsOpen] = useState(false);
 
   return (
@@ -299,7 +303,7 @@ function DeleteProjectButton({ id }: { id: number }) {
       <Button 
         variant="ghost" 
         size="icon" 
-        disabled={isPending}
+        disabled={isPending || !permissions.isAdmin}
         onClick={() => setIsOpen(true)}
       >
         <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive" />
@@ -346,6 +350,7 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
   const { data: attachments, isLoading } = useAttachments(projectId);
   const uploadMutation = useUploadAttachments();
   const deleteMutation = useDeleteAttachment();
+  const permissions = usePermissions();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
@@ -458,7 +463,7 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
                   accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
                   onChange={handleFileSelect}
                   className="flex-1 h-9"
-                  disabled={uploadMutation.isPending}
+                  disabled={uploadMutation.isPending || !permissions.isAdmin}
                   data-testid="input-file-upload"
                 />
               </div>
@@ -533,7 +538,7 @@ function AttachmentsModal({ projectId, onClose }: { projectId: number | null; on
                           size="icon" 
                           className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/5 border border-transparent hover:border-destructive/20"
                           onClick={() => handleDelete(attachment.attachmentId)}
-                          disabled={deleteMutation.isPending}
+                          disabled={deleteMutation.isPending || !permissions.isAdmin}
                           data-testid={`button-delete-${attachment.attachmentId}`}
                         >
                           <Trash2 className="w-4 h-4" />

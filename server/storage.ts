@@ -509,9 +509,14 @@ export class DatabaseStorage implements IStorage {
         .where(and(gte(tasks.releaseDate, startOfWeek.toISOString()), lte(tasks.releaseDate, endOfWeek.toISOString())));
 
       // 2. Tasks by Person
-      const byPerson = await db.select({ name: tasks.assignedTo, value: count() })
+      const byPerson = await db.select({ 
+          email: tasks.assignedTo,
+          fullName: users.fullName,
+          value: count() 
+        })
         .from(tasks)
-        .groupBy(tasks.assignedTo);
+        .leftJoin(users, eq(tasks.assignedTo, users.email))
+        .groupBy(tasks.assignedTo, users.fullName);
 
       // 3. Tasks by Status
       const byStatus = await db.select({ name: tasks.taskStatus, value: count() })
@@ -525,7 +530,7 @@ export class DatabaseStorage implements IStorage {
 
       const result = {
         releasesThisWeek: Number(releases.count),
-        tasksByPerson: byPerson.map(p => ({ name: p.name || 'Unassigned', value: Number(p.value) })),
+        tasksByPerson: byPerson.map(p => ({ name: p.fullName || p.email || 'Unassigned', value: Number(p.value) })),
         tasksByStatus: byStatus.map(s => ({ name: s.name || 'Unknown', value: Number(s.value) })),
         tasksByPriority: byPriority.map(p => ({ name: p.name || 'None', value: Number(p.value) })),
       };

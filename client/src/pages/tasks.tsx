@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useProjects } from "@/hooks/use-projects";
 import { useUsers } from "@/hooks/use-users";
 import { useBanks } from "@/hooks/use-banks";
+import { usePermissions } from "@/hooks/use-permissions";
 import { LayoutShell } from "@/components/layout-shell";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -63,6 +64,7 @@ export default function TasksPage() {
   const { data: projects } = useProjects();
   const { data: users } = useUsers();
   const { data: banksData } = useBanks();
+  const permissions = usePermissions();
 
   // Create a map for email -> fullName lookup
   const userNameMap = new Map<string, string>();
@@ -100,7 +102,7 @@ export default function TasksPage() {
           <h1 className="text-3xl font-display font-bold" data-testid="text-page-title">Tasks</h1>
           <p className="text-muted-foreground mt-1">Manage deliverables and timelines.</p>
         </div>
-        <Button onClick={() => { setEditingTask(null); setIsDialogOpen(true); }} className="btn-gradient" data-testid="button-new-task">
+        <Button onClick={() => { setEditingTask(null); setIsDialogOpen(true); }} className="btn-gradient" data-testid="button-new-task" disabled={!permissions.isAdmin}>
           <Plus className="w-4 h-4 mr-2" />
           New Task
         </Button>
@@ -324,6 +326,7 @@ export default function TasksPage() {
                       size="sm" 
                       className="px-2 py-0 h-7 gap-1.5 hover:bg-primary/5 text-primary"
                       onClick={() => setCommentingTaskId(task.taskId)}
+                      disabled={!permissions.canEditTask(task.taskId)}
                       data-testid={`button-comments-${task.taskId}`}
                     >
                       <MessageSquare className="w-3.5 h-3.5" />
@@ -333,7 +336,7 @@ export default function TasksPage() {
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
                       <WatchButton taskId={task.taskId} />
-                      <Button variant="ghost" size="icon" onClick={() => { setEditingTask(task); setIsDialogOpen(true); }} data-testid={`button-edit-${task.taskId}`}>
+                      <Button variant="ghost" size="icon" onClick={() => { setEditingTask(task); setIsDialogOpen(true); }} disabled={!permissions.isAdmin} data-testid={`button-edit-${task.taskId}`}>
                         <Pencil className="w-4 h-4 text-muted-foreground hover:text-primary" />
                       </Button>
                       <DeleteTaskButton id={task.taskId} />
@@ -382,6 +385,7 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
   const updateMutation = useUpdateTask();
   const { data: projects } = useProjects();
   const { data: users } = useUsers();
+  const permissions = usePermissions();
   
   const form = useForm<z.infer<typeof taskSchema>>({
     resolver: zodResolver(taskSchema),
@@ -559,7 +563,7 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
             </div>
 
             <div className="flex justify-start pt-4">
-              <Button type="submit" className="w-full" disabled={createMutation.isPending || updateMutation.isPending} data-testid="button-save-task">
+              <Button type="submit" className="w-full" disabled={createMutation.isPending || updateMutation.isPending || !permissions.isAdmin} data-testid="button-save-task">
                 {(createMutation.isPending || updateMutation.isPending) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Save Task Details
               </Button>
@@ -584,6 +588,7 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
 function CommentsList({ taskId }: { taskId: number }) {
   const { data: comments, isLoading } = useTaskComments(taskId);
   const createComment = useCreateComment();
+  const permissions = usePermissions();
   const [newComment, setNewComment] = useState("");
 
   const handlePostComment = () => {
@@ -624,8 +629,9 @@ function CommentsList({ taskId }: { taskId: number }) {
           onChange={(e) => setNewComment(e.target.value)}
           className="min-h-[80px]"
           data-testid="input-comment"
+          disabled={!permissions.canEditTask(taskId)}
         />
-        <Button size="sm" onClick={handlePostComment} disabled={createComment.isPending || !newComment.trim()} data-testid="button-post-comment">
+        <Button size="sm" onClick={handlePostComment} disabled={createComment.isPending || !newComment.trim() || !permissions.canEditTask(taskId)} data-testid="button-post-comment">
           {createComment.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : "Post Comment"}
         </Button>
       </div>
@@ -636,12 +642,13 @@ function CommentsList({ taskId }: { taskId: number }) {
 function DeleteTaskButton({ id }: { id: number }) {
   const { mutate, isPending } = useDeleteTask();
   const { toast } = useToast();
+  const permissions = usePermissions();
 
   return (
     <Button 
       variant="ghost" 
       size="icon" 
-      disabled={isPending}
+      disabled={isPending || !permissions.isAdmin}
       onClick={() => {
         if (confirm("Are you sure?")) {
           mutate(id, {

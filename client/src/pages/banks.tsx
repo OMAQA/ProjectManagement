@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import { useBanks, useCreateBank, useUpdateBank, useDeleteBank } from "@/hooks/use-banks";
+import { usePermissions } from "@/hooks/use-permissions";
 import { LayoutShell } from "@/components/layout-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +25,7 @@ export default function BanksPage() {
   const { data, isLoading } = useBanks();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingBank, setEditingBank] = useState<{ id: number; name: string; bugTrackerUrl?: string | null } | null>(null);
+  const permissions = usePermissions();
 
   return (
     <LayoutShell>
@@ -32,7 +34,7 @@ export default function BanksPage() {
           <h1 className="text-3xl font-display font-bold">Institutes</h1>
           <p className="text-muted-foreground mt-1">Manage partner institutes and their projects.</p>
         </div>
-        <Button onClick={() => { setEditingBank(null); setIsDialogOpen(true); }} className="btn-gradient">
+        <Button onClick={() => { setEditingBank(null); setIsDialogOpen(true); }} className="btn-gradient" disabled={!permissions.isAdmin}>
           <Plus className="w-4 h-4 mr-2" />
           Add Institute
         </Button>
@@ -101,7 +103,7 @@ export default function BanksPage() {
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-2">
-                      <Button variant="ghost" size="icon" onClick={() => { setEditingBank({ id: bank.bankId, name: bank.bankName, bugTrackerUrl: bank.bugTrackerUrl }); setIsDialogOpen(true); }}>
+                      <Button variant="ghost" size="icon" onClick={() => { setEditingBank({ id: bank.bankId, name: bank.bankName, bugTrackerUrl: bank.bugTrackerUrl }); setIsDialogOpen(true); }} disabled={!permissions.isAdmin}>
                         <Pencil className="w-4 h-4 text-muted-foreground hover:text-primary" />
                       </Button>
                       <DeleteBankButton id={bank.bankId} />
@@ -134,6 +136,7 @@ function BankDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
   const { toast } = useToast();
   const createMutation = useCreateBank();
   const updateMutation = useUpdateBank();
+  const permissions = usePermissions();
   
   const form = useForm<z.infer<typeof bankSchema>>({
     resolver: zodResolver(bankSchema),
@@ -180,7 +183,7 @@ function BankDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
+            <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending || !permissions.isAdmin}>
               {(createMutation.isPending || updateMutation.isPending) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Save Institute
             </Button>
@@ -194,6 +197,7 @@ function BankDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
 function DeleteBankButton({ id }: { id: number }) {
   const { mutate, isPending } = useDeleteBank();
   const { toast } = useToast();
+  const permissions = usePermissions();
   const [isOpen, setIsOpen] = useState(false);
 
   return (
@@ -201,7 +205,7 @@ function DeleteBankButton({ id }: { id: number }) {
       <Button 
         variant="ghost" 
         size="icon" 
-        disabled={isPending}
+        disabled={isPending || !permissions.isAdmin}
         onClick={() => setIsOpen(true)}
       >
         <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive" />

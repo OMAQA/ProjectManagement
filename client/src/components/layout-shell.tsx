@@ -18,6 +18,7 @@ import { useLogout, useUser } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { usePermissions } from "@/hooks/use-permissions";
 
 export function LayoutShell({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
@@ -25,6 +26,7 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const { logout } = useLogout();
   const { data: user } = useUser();
+  const permissions = usePermissions();
 
   // Load collapsed state from localStorage on mount
   useEffect(() => {
@@ -41,7 +43,7 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
     { href: "/banks", label: "Institutes", icon: Building2 },
     { href: "/projects", label: "Projects", icon: Briefcase },
     { href: "/tasks", label: "Tasks", icon: CheckSquare },
-    { href: "/audit", label: "Audit Logs", icon: History },
+    ...(permissions.isAdmin ? [{ href: "/audit", label: "Audit Logs", icon: History }] : []),
     { href: "/settings", label: "Settings", icon: Settings },
   ];
 
