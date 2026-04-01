@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { MultiSelect } from "@/components/ui/multi-select";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -38,13 +39,15 @@ const taskSchema = z.object({
 });
 
 interface TaskFilters {
-  priority?: string;
-  status?: string;
-  projectId?: string;
-  bankId?: string;
-  assignedTo?: string;
+  priority?: string[];
+  status?: string[];
+  projectId?: string[];
+  bankId?: string[];
+  assignedTo?: string[];
   releaseStartDate?: string;
   releaseEndDate?: string;
+  startDateFrom?: string;
+  startDateTo?: string;
 }
 
 export default function TasksPage() {
@@ -53,8 +56,8 @@ export default function TasksPage() {
     const projectId = params.get("projectId");
     const bankId = params.get("bankId");
     return {
-      projectId: projectId || undefined,
-      bankId: bankId || undefined
+      projectId: projectId ? projectId.split(",") : undefined,
+      bankId: bankId ? bankId.split(",") : undefined
     };
   });
   const { data, isLoading } = useTasks(filters);
@@ -66,14 +69,21 @@ export default function TasksPage() {
   const { data: banksData } = useBanks();
   const permissions = usePermissions();
 
-  // Create a map for email -> fullName lookup
+  // Create a map for email -> fullName lookup, using lowercase email to deduplicate
   const userNameMap = new Map<string, string>();
+  const uniqueUsersMap = new Map<string, typeof users extends Array<infer U> ? U : any>();
+  
   users?.forEach(user => {
-    userNameMap.set(user.email, user.fullName);
+    const lowerEmail = user.email.toLowerCase();
+    userNameMap.set(lowerEmail, user.fullName);
+    if (!uniqueUsersMap.has(lowerEmail)) {
+      uniqueUsersMap.set(lowerEmail, user);
+    }
   });
+  const uniqueUsers = Array.from(uniqueUsersMap.values());
 
-  const handleFilterChange = (key: keyof TaskFilters, value: string) => {
-    setFilters(prev => ({ ...prev, [key]: value === "" || value === "all" ? undefined : value }));
+  const handleFilterChange = (key: keyof TaskFilters, value: any) => {
+    setFilters(prev => ({ ...prev, [key]: Array.isArray(value) && value.length === 0 ? undefined : value === "" ? undefined : value }));
   };
 
   const getPriorityColor = (p: string) => {
@@ -112,67 +122,62 @@ export default function TasksPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
           <div className="space-y-2">
             <Label className="text-xs">Priority</Label>
-            <Select onValueChange={(v) => handleFilterChange("priority", v)} value={filters.priority || "all"}>
-              <SelectTrigger className="h-9" data-testid="select-filter-priority"><SelectValue placeholder="All Priorities" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Priorities</SelectItem>
-                <SelectItem value="Low">Low</SelectItem>
-                <SelectItem value="Medium">Medium</SelectItem>
-                <SelectItem value="High">High</SelectItem>
-                <SelectItem value="Critical">Critical</SelectItem>
-              </SelectContent>
-            </Select>
+            <MultiSelect
+              options={[
+                { label: "Low", value: "Low" },
+                { label: "Medium", value: "Medium" },
+                { label: "High", value: "High" },
+                { label: "Critical", value: "Critical" },
+              ]}
+              selected={filters.priority || []}
+              onChange={(v) => handleFilterChange("priority", v)}
+              placeholder="All Priorities"
+            />
           </div>
           <div className="space-y-2">
             <Label className="text-xs">Status</Label>
-            <Select onValueChange={(v) => handleFilterChange("status", v)} value={filters.status || "all"}>
-              <SelectTrigger className="h-9" data-testid="select-filter-status"><SelectValue placeholder="All Statuses" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Statuses</SelectItem>
-                <SelectItem value="Open">Open</SelectItem>
-                <SelectItem value="In Progress">In Progress</SelectItem>
-                <SelectItem value="Review">Review</SelectItem>
-                <SelectItem value="On Hold">On Hold</SelectItem>
-                <SelectItem value="Completed">Completed</SelectItem>
-              </SelectContent>
-            </Select>
+            <MultiSelect
+              options={[
+                { label: "Open", value: "Open" },
+                { label: "In Progress", value: "In Progress" },
+                { label: "Review", value: "Review" },
+                { label: "On Hold", value: "On Hold" },
+                { label: "Completed", value: "Completed" },
+              ]}
+              selected={filters.status || []}
+              onChange={(v) => handleFilterChange("status", v)}
+              placeholder="All Statuses"
+            />
           </div>
           <div className="space-y-2">
             <Label className="text-xs">Project</Label>
-            <Select onValueChange={(v) => handleFilterChange("projectId", v)} value={filters.projectId || "all"}>
-              <SelectTrigger className="h-9" data-testid="select-filter-project"><SelectValue placeholder="All Projects" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Projects</SelectItem>
-                {projects?.data.map(p => (
-                  <SelectItem key={p.projId} value={p.projId.toString()}>{p.projectName}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <MultiSelect
+              options={projects?.data.map(p => ({ label: p.projectName, value: p.projId.toString() })) || []}
+              selected={filters.projectId || []}
+              onChange={(v) => handleFilterChange("projectId", v)}
+              placeholder="All Projects"
+            />
           </div>
           <div className="space-y-2">
             <Label className="text-xs">Institute</Label>
-            <Select onValueChange={(v) => handleFilterChange("bankId", v)} value={filters.bankId || "all"}>
-              <SelectTrigger className="h-9" data-testid="select-filter-bank"><SelectValue placeholder="All Institutes" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Institutes</SelectItem>
-                {banksData?.data.map(b => (
-                  <SelectItem key={b.bankId} value={b.bankId.toString()}>{b.bankName}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <MultiSelect
+              options={banksData?.data.map(b => ({ label: b.bankName, value: b.bankId.toString() })) || []}
+              selected={filters.bankId || []}
+              onChange={(v) => handleFilterChange("bankId", v)}
+              placeholder="All Institutes"
+            />
           </div>
           <div className="space-y-2">
             <Label className="text-xs">Assigned To</Label>
-            <Select onValueChange={(v) => handleFilterChange("assignedTo", v)} value={filters.assignedTo || "all"}>
-              <SelectTrigger className="h-9" data-testid="select-filter-assigned"><SelectValue placeholder="All Users" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Users</SelectItem>
-                <SelectItem value="unassigned">Unassigned</SelectItem>
-                {users?.map(user => (
-                  <SelectItem key={user.userId} value={user.email}>{user.fullName}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <MultiSelect
+              options={[
+                { label: "Unassigned", value: "unassigned" },
+                ...(uniqueUsers.map(user => ({ label: user.fullName, value: user.email.toLowerCase() })))
+              ]}
+              selected={filters.assignedTo || []}
+              onChange={(v) => handleFilterChange("assignedTo", v)}
+              placeholder="All Users"
+            />
           </div>
           <div className="flex flex-col gap-2">
             <Button 
@@ -190,8 +195,14 @@ export default function TasksPage() {
                 try {
                   const params = new URLSearchParams();
                   Object.entries(filters).forEach(([key, value]) => {
-                    if (value && value !== 'all') {
-                      params.append(key, value);
+                    if (value !== undefined && value !== null && value !== '') {
+                      if (Array.isArray(value)) {
+                        if (value.length > 0) {
+                          params.append(key, value.join(','));
+                        }
+                      } else {
+                        params.append(key, String(value));
+                      }
                     }
                   });
                   const token = localStorage.getItem("token");
@@ -233,28 +244,55 @@ export default function TasksPage() {
         </div>
 
         <div className="pt-4 border-t border-border/50">
-          <div className="space-y-2">
-            <Label className="text-xs">Release Date</Label>
-            <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground min-w-[30px]">From</span>
-                <Input 
-                  type="date" 
-                  className="h-9 w-[150px]" 
-                  value={filters.releaseStartDate || ""} 
-                  onChange={(e) => handleFilterChange("releaseStartDate", e.target.value)}
-                  data-testid="input-filter-release-start"
-                />
+          <div className="flex flex-col sm:flex-row gap-6">
+            <div className="space-y-2">
+              <Label className="text-xs">Release Date</Label>
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground min-w-[30px]">From</span>
+                  <Input 
+                    type="date" 
+                    className="h-9 w-[150px]" 
+                    value={filters.releaseStartDate || ""} 
+                    onChange={(e) => handleFilterChange("releaseStartDate", e.target.value)}
+                    data-testid="input-filter-release-start"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground min-w-[20px]">To</span>
+                  <Input 
+                    type="date" 
+                    className="h-9 w-[150px]" 
+                    value={filters.releaseEndDate || ""} 
+                    onChange={(e) => handleFilterChange("releaseEndDate", e.target.value)}
+                    data-testid="input-filter-release-end"
+                  />
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground min-w-[20px]">To</span>
-                <Input 
-                  type="date" 
-                  className="h-9 w-[150px]" 
-                  value={filters.releaseEndDate || ""} 
-                  onChange={(e) => handleFilterChange("releaseEndDate", e.target.value)}
-                  data-testid="input-filter-release-end"
-                />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs">Start Date</Label>
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground min-w-[30px]">From</span>
+                  <Input 
+                    type="date" 
+                    className="h-9 w-[150px]" 
+                    value={filters.startDateFrom || ""} 
+                    onChange={(e) => handleFilterChange("startDateFrom", e.target.value)}
+                    data-testid="input-filter-start-date-from"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground min-w-[20px]">To</span>
+                  <Input 
+                    type="date" 
+                    className="h-9 w-[150px]" 
+                    value={filters.startDateTo || ""} 
+                    onChange={(e) => handleFilterChange("startDateTo", e.target.value)}
+                    data-testid="input-filter-start-date-to"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -293,10 +331,10 @@ export default function TasksPage() {
                     {task.assignedTo ? (
                       <div className="flex items-center gap-2">
                         <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-bold text-primary">
-                          {(userNameMap.get(task.assignedTo) || task.assignedTo).substring(0, 2).toUpperCase()}
+                          {(userNameMap.get(task.assignedTo.toLowerCase()) || task.assignedTo).substring(0, 2).toUpperCase()}
                         </div>
                         <span className="text-sm" data-testid={`text-assigned-${task.taskId}`}>
-                          {userNameMap.get(task.assignedTo) || task.assignedTo}
+                          {userNameMap.get(task.assignedTo.toLowerCase()) || task.assignedTo}
                         </span>
                       </div>
                     ) : <span className="text-muted-foreground text-xs italic">Unassigned</span>}
@@ -385,6 +423,11 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
   const updateMutation = useUpdateTask();
   const { data: projects } = useProjects();
   const { data: users } = useUsers();
+  const uniqueUsersMap = new Map<string, typeof users extends Array<infer U> ? U : any>();
+  users?.forEach(user => {
+    uniqueUsersMap.set(user.email.toLowerCase(), user);
+  });
+  const uniqueUsers = Array.from(uniqueUsersMap.values());
   const permissions = usePermissions();
   
   const form = useForm<z.infer<typeof taskSchema>>({
@@ -490,7 +533,7 @@ function TaskDialog({ open, onOpenChange, initialData }: { open: boolean, onOpen
                       <SelectTrigger data-testid="select-assigned-to"><SelectValue placeholder="Select User" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="unassigned">Unassigned</SelectItem>
-                        {users?.map(user => (
+                        {uniqueUsers.map(user => (
                           <SelectItem key={user.userId} value={user.email}>{user.fullName}</SelectItem>
                         ))}
                       </SelectContent>

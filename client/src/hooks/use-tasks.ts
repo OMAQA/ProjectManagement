@@ -4,11 +4,15 @@ import { type InsertTask, type InsertTaskComment } from "@shared/schema";
 import { logger } from "@/lib/logger";
 
 interface TaskFilters {
-  priority?: string;
-  status?: string;
-  projectId?: string;
-  bankId?: string;
-  assignedTo?: string;
+  priority?: string[] | string;
+  status?: string[] | string;
+  projectId?: string[] | string;
+  bankId?: string[] | string;
+  assignedTo?: string[] | string;
+  releaseStartDate?: string;
+  releaseEndDate?: string;
+  startDateFrom?: string;
+  startDateTo?: string;
 }
 
 function getAuthHeader(): Record<string, string> {
@@ -32,7 +36,15 @@ export function useTasks(filters?: TaskFilters) {
   const queryParams = new URLSearchParams();
   if (filters) {
     Object.entries(filters).forEach(([key, value]) => {
-      if (value) queryParams.set(key, value);
+      if (value !== undefined && value !== null && value !== '') {
+        if (Array.isArray(value)) {
+          if (value.length > 0) {
+            queryParams.set(key, value.join(','));
+          }
+        } else {
+          queryParams.set(key, value as string);
+        }
+      }
     });
   }
   

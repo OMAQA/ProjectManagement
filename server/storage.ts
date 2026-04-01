@@ -6,7 +6,7 @@ import {
   type ProjectAttachment, type InsertProjectAttachment, type TaskWatcher, type InsertTaskWatcher, type TaskEvent, type InsertTaskEvent
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, desc, asc, count, and, sql, ilike, gte, lte, inArray } from "drizzle-orm";
+import { eq, desc, asc, count, and, sql, ilike, gte, lte, inArray, or } from "drizzle-orm";
 import { logger } from "./logger";
 
 export interface IStorage {
@@ -320,15 +320,36 @@ export class DatabaseStorage implements IStorage {
     .leftJoin(taskComments, eq(tasks.taskId, taskComments.taskId));
 
     const conditions = [];
-    if (filters.priority) conditions.push(eq(tasks.priority, filters.priority));
-    if (filters.status) conditions.push(eq(tasks.taskStatus, filters.status));
-    if (filters.projectId) conditions.push(eq(tasks.projectId, Number(filters.projectId)));
-    if (filters.bankId) conditions.push(eq(projects.bankId, Number(filters.bankId)));
+    if (filters.priority) {
+      const vals = filters.priority.split(',');
+      conditions.push(inArray(tasks.priority, vals));
+    }
+    if (filters.status) {
+      const vals = filters.status.split(',');
+      conditions.push(inArray(tasks.taskStatus, vals));
+    }
+    if (filters.projectId) {
+      const vals = filters.projectId.split(',').map(Number);
+      conditions.push(inArray(tasks.projectId, vals));
+    }
+    if (filters.bankId) {
+      const vals = filters.bankId.split(',').map(Number);
+      conditions.push(inArray(projects.bankId, vals));
+    }
     if (filters.assignedTo) {
-      if (filters.assignedTo === "unassigned") {
-        conditions.push(sql`${tasks.assignedTo} IS NULL OR ${tasks.assignedTo} = ''`);
-      } else {
-        conditions.push(ilike(tasks.assignedTo, `%${filters.assignedTo}%`));
+      const vals = filters.assignedTo.split(',');
+      const actualAssignees = vals.filter((a: string) => a !== 'unassigned');
+      const assignedConditions = [];
+      if (actualAssignees.length > 0) {
+        assignedConditions.push(inArray(tasks.assignedTo, actualAssignees));
+      }
+      if (vals.includes('unassigned')) {
+        assignedConditions.push(sql`${tasks.assignedTo} IS NULL OR ${tasks.assignedTo} = ''`);
+      }
+      if (assignedConditions.length > 1) {
+        conditions.push(or(...assignedConditions));
+      } else if (assignedConditions.length === 1) {
+        conditions.push(assignedConditions[0]);
       }
     }
     
@@ -336,6 +357,10 @@ export class DatabaseStorage implements IStorage {
     if (filters.releaseStartDate) conditions.push(gte(tasks.releaseDate, filters.releaseStartDate));
     if (filters.releaseEndDate) conditions.push(lte(tasks.releaseDate, filters.releaseEndDate));
     
+    // Start Date range
+    if (filters.startDateFrom) conditions.push(gte(tasks.startDate, filters.startDateFrom));
+    if (filters.startDateTo) conditions.push(lte(tasks.startDate, filters.startDateTo));
+
     // Dates
     if (filters.startDate) conditions.push(gte(tasks.startDate, filters.startDate));
     if (filters.endDate) conditions.push(lte(tasks.dueDate, filters.endDate));
@@ -390,20 +415,45 @@ export class DatabaseStorage implements IStorage {
       .leftJoin(banks, eq(projects.bankId, banks.bankId));
 
       const conditions = [];
-      if (filters.priority) conditions.push(eq(tasks.priority, filters.priority));
-      if (filters.status) conditions.push(eq(tasks.taskStatus, filters.status));
-      if (filters.projectId) conditions.push(eq(tasks.projectId, Number(filters.projectId)));
-      if (filters.bankId) conditions.push(eq(projects.bankId, Number(filters.bankId)));
+      if (filters.priority) {
+        const vals = filters.priority.split(',');
+        conditions.push(inArray(tasks.priority, vals));
+      }
+      if (filters.status) {
+        const vals = filters.status.split(',');
+        conditions.push(inArray(tasks.taskStatus, vals));
+      }
+      if (filters.projectId) {
+        const vals = filters.projectId.split(',').map(Number);
+        conditions.push(inArray(tasks.projectId, vals));
+      }
+      if (filters.bankId) {
+        const vals = filters.bankId.split(',').map(Number);
+        conditions.push(inArray(projects.bankId, vals));
+      }
       if (filters.assignedTo) {
-        if (filters.assignedTo === "unassigned") {
-          conditions.push(sql`${tasks.assignedTo} IS NULL OR ${tasks.assignedTo} = ''`);
-        } else {
-          conditions.push(ilike(tasks.assignedTo, `%${filters.assignedTo}%`));
+        const vals = filters.assignedTo.split(',');
+        const actualAssignees = vals.filter((a: string) => a !== 'unassigned');
+        const assignedConditions = [];
+        if (actualAssignees.length > 0) {
+          assignedConditions.push(inArray(tasks.assignedTo, actualAssignees));
+        }
+        if (vals.includes('unassigned')) {
+          assignedConditions.push(sql`${tasks.assignedTo} IS NULL OR ${tasks.assignedTo} = ''`);
+        }
+        if (assignedConditions.length > 1) {
+          conditions.push(or(...assignedConditions));
+        } else if (assignedConditions.length === 1) {
+          conditions.push(assignedConditions[0]);
         }
       }
       
       if (filters.releaseStartDate) conditions.push(gte(tasks.releaseDate, filters.releaseStartDate));
       if (filters.releaseEndDate) conditions.push(lte(tasks.releaseDate, filters.releaseEndDate));
+      
+      if (filters.startDateFrom) conditions.push(gte(tasks.startDate, filters.startDateFrom));
+      if (filters.startDateTo) conditions.push(lte(tasks.startDate, filters.startDateTo));
+
       if (filters.startDate) conditions.push(gte(tasks.startDate, filters.startDate));
       if (filters.endDate) conditions.push(lte(tasks.dueDate, filters.endDate));
 
