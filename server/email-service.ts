@@ -129,18 +129,17 @@ export async function notifyWatchers(
             <strong>${changedByName}</strong> updated a task you are watching.
           </p>
           
+          <div style="margin-bottom: 24px; padding-left: 14px; border-left: 3px solid #e5e7eb;">
+            <p style="margin: 0; font-size: 15px; color: #4b5563; font-style: italic;">
+              <strong>Task Description:</strong> ${task.taskDescription.length > 200 ? task.taskDescription.substring(0, 200) + '...' : task.taskDescription}
+            </p>
+          </div>
+          
           <div style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 16px; margin-bottom: 24px;">
             <p style="margin: 0 0 12px 0; font-size: 14px; font-weight: 600; color: #111827;">Changes Made:</p>
             <ul style="margin: 0; padding-left: 20px; font-size: 14px; color: #4b5563;">
               ${changesHtml}
             </ul>
-          </div>
-          
-          <div style="margin-bottom: 24px;">
-            <p style="margin: 0; font-size: 14px; color: #6b7280; text-transform: uppercase; font-weight: 600; letter-spacing: 0.05em;">Task Description</p>
-            <p style="margin: 4px 0 0 0; font-size: 15px; color: #1f2937;">
-              ${task.taskDescription.length > 200 ? task.taskDescription.substring(0, 200) + '...' : task.taskDescription}
-            </p>
           </div>
           
           <a href="${taskLink}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 500;">View in Application</a>
