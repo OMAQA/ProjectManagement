@@ -747,6 +747,7 @@ export async function registerRoutes(
         { field: 'assignedTo', eventType: 'assigned_to_changed' },
       ];
       
+      const changesMade = [];
       for (const { field, eventType } of trackedFields) {
         const oldVal = (oldTask as any)[field];
         const newVal = (updated as any)[field];
@@ -758,9 +759,11 @@ export async function registerRoutes(
             newValue: newVal || null,
             changedByUserId: userId,
           });
-          // Queue notification asynchronously (non-blocking)
-          notifyWatchers(id, eventType, oldVal, newVal, userId);
+          changesMade.push({ eventType, oldValue: oldVal ? String(oldVal) : null, newValue: newVal ? String(newVal) : null });
         }
+      }
+      if (changesMade.length > 0) {
+        notifyWatchers(id, changesMade, userId);
       }
       
       // @ts-ignore
@@ -1048,7 +1051,7 @@ export async function registerRoutes(
         newValue: input.commentText.substring(0, 100),
         changedByUserId: userId,
       });
-      notifyWatchers(taskId, 'comment_added', null, input.commentText.substring(0, 100), userId);
+      notifyWatchers(taskId, [{ eventType: 'comment_added', oldValue: null, newValue: input.commentText.substring(0, 100) }], userId);
       
       logger.info('API', 'comments.create', 'SUCCESS', 'Comment created', { taskId, commentId: comment.commentId }, context);
       res.status(201).json(comment);

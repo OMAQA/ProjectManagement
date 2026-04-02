@@ -81,9 +81,7 @@ function queueEmail(to: string, subject: string, html: string) {
 
 export async function notifyWatchers(
   taskId: number,
-  eventType: string,
-  oldValue: string | null,
-  newValue: string | null,
+  changes: { eventType: string; oldValue: string | null; newValue: string | null }[],
   changedByUserId: number
 ) {
   try {
@@ -97,46 +95,87 @@ export async function notifyWatchers(
     
     if (watchersToNotify.length === 0) return;
     
-    const eventDescriptions: Record<string, string> = {
-      'status_changed': `Status changed from "${oldValue || 'None'}" to "${newValue}"`,
-      'priority_changed': `Priority changed from "${oldValue || 'None'}" to "${newValue}"`,
-      'description_changed': 'Description was updated',
-      'comment_added': 'A new comment was added',
-      'assigned_to_changed': `Assignment changed from "${oldValue || 'Unassigned'}" to "${newValue || 'Unassigned'}"`,
-    };
-    
-    const changeDescription = eventDescriptions[eventType] || `${eventType}: ${oldValue} → ${newValue}`;
     const changedByName = changedByUser?.fullName || changedByUser?.email || 'Unknown user';
-    
     const taskLink = `${process.env.APP_URL || 'http://localhost:5000'}/tasks?taskId=${taskId}`;
     
+    let changesHtml = '';
+    
+    for (const change of changes) {
+      const { eventType, oldValue, newValue } = change;
+      let line = '';
+      if (eventType === 'status_changed') {
+         line = `<strong>Status:</strong> <span style="color:#666">${oldValue || 'None'}</span> &rarr; <span style="color:#000;font-weight:bold">${newValue}</span>`;
+      } else if (eventType === 'priority_changed') {
+         line = `<strong>Priority:</strong> <span style="color:#666">${oldValue || 'None'}</span> &rarr; <span style="color:#000;font-weight:bold">${newValue}</span>`;
+      } else if (eventType === 'description_changed') {
+         line = `<strong>Description:</strong> <span style="color:#666">Updated</span>`;
+      } else if (eventType === 'comment_added') {
+         line = `<strong>New Comment:</strong> <span style="font-style:italic">"${newValue}"</span>`;
+      } else if (eventType === 'assigned_to_changed') {
+         line = `<strong>Assigned To:</strong> <span style="color:#666">${oldValue || 'Unassigned'}</span> &rarr; <span style="color:#000;font-weight:bold">${newValue || 'Unassigned'}</span>`;
+      } else {
+         line = `<strong>${eventType}:</strong> ${oldValue} &rarr; ${newValue}`;
+      }
+      changesHtml += `<li style="margin-bottom: 8px; line-height: 1.4;">${line}</li>`;
+    }
+
     const html = `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h2 style="color: #333;">[Task Updated] ${task.taskDescription.substring(0, 50)}${task.taskDescription.length > 50 ? '...' : ''}</h2>
-        <div style="background: #f5f5f5; padding: 15px; border-radius: 8px; margin: 20px 0;">
-          <p style="margin: 0 0 10px 0;"><strong>What changed:</strong> ${changeDescription}</p>
-          <p style="margin: 0 0 10px 0;"><strong>Changed by:</strong> ${changedByName}</p>
-          <p style="margin: 0;"><strong>Task:</strong> ${task.taskDescription}</p>
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; background-color: #ffffff;">
+        <div style="background-color: #3b82f6; color: #ffffff; padding: 20px 24px;">
+          <h2 style="margin: 0; font-size: 18px; font-weight: 600;">Task Updated: #${taskId}</h2>
         </div>
-        <a href="${taskLink}" style="display: inline-block; background: #3b82f6; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">View Task</a>
-        <p style="color: #666; font-size: 12px; margin-top: 20px;">You're receiving this because you're watching this task.</p>
+        <div style="padding: 24px;">
+          <p style="margin: 0 0 16px 0; font-size: 15px; color: #374151;">
+            <strong>${changedByName}</strong> updated a task you are watching.
+          </p>
+          
+          <div style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 16px; margin-bottom: 24px;">
+            <p style="margin: 0 0 12px 0; font-size: 14px; font-weight: 600; color: #111827;">Changes Made:</p>
+            <ul style="margin: 0; padding-left: 20px; font-size: 14px; color: #4b5563;">
+              ${changesHtml}
+            </ul>
+          </div>
+          
+          <div style="margin-bottom: 24px;">
+            <p style="margin: 0; font-size: 14px; color: #6b7280; text-transform: uppercase; font-weight: 600; letter-spacing: 0.05em;">Task Description</p>
+            <p style="margin: 4px 0 0 0; font-size: 15px; color: #1f2937;">
+              ${task.taskDescription.length > 200 ? task.taskDescription.substring(0, 200) + '...' : task.taskDescription}
+            </p>
+          </div>
+          
+          <a href="${taskLink}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 500;">View in Application</a>
+        </div>
+        <div style="background-color: #f3f4f6; padding: 16px 24px; border-top: 1px solid #e5e7eb;">
+          <p style="margin: 0; font-size: 12px; color: #6b7280;">
+            You are receiving this email because you are watching this task.
+          </p>
+        </div>
       </div>
     `;
+    
+    // Generate an appropriate subject based on changes
+    let shortSubject = `[Task #${taskId} Updated] `;
+    if (changes.length === 1 && changes[0].eventType === 'comment_added') {
+       shortSubject = `[New Comment on Task #${taskId}] `;
+    }
+
+    const taskDescSnippet = task.taskDescription.length > 40 ? task.taskDescription.substring(0, 40) + '...' : task.taskDescription;
     
     for (const watcher of watchersToNotify) {
       queueEmail(
         watcher.user.email,
-        `[Task Updated] ${task.taskDescription.substring(0, 40)}${task.taskDescription.length > 40 ? '...' : ''}`,
+        shortSubject + taskDescSnippet,
         html
       );
     }
     
     logger.info('EMAIL', 'notifyWatchers', 'QUEUED', 'Notifications queued', { 
       taskId, 
-      eventType, 
+      changesCount: changes.length, 
       watcherCount: watchersToNotify.length 
     });
   } catch (error) {
     logger.error('EMAIL', 'notifyWatchers', 'ERROR', 'Failed to queue notifications', error);
   }
 }
+
