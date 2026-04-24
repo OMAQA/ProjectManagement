@@ -14,7 +14,7 @@ import fs from "fs";
 import { logger } from "./logger";
 import ExcelJS from "exceljs";
 import ldapjs from "ldapjs";
-import { notifyWatchers } from "./email-service";
+import { notifyWatchers, notifyAssignee } from "./email-service";
 
 declare module "express-serve-static-core" {
   interface Request {
@@ -698,6 +698,18 @@ export async function registerRoutes(
       validateTaskDates(input);
       
       const task = await storage.createTask(input);
+      
+      // Auto-watch for assignee and notify
+      if (input.assignedTo) {
+        const assignedUser = await storage.getUserByEmail(input.assignedTo);
+        // @ts-ignore
+        const creatorUserId = req.user.userId;
+        if (assignedUser) {
+          await storage.addWatcher(task.taskId, assignedUser.userId);
+          notifyAssignee(task.taskId, creatorUserId, input.assignedTo);
+        }
+      }
+      
       // @ts-ignore
       await logAudit('TASK', task.taskId, 'ALL', null, JSON.stringify(task), req.user.email);
       logger.info('API', 'tasks.create', 'SUCCESS', 'Task created', { taskId: task.taskId }, context);
@@ -764,6 +776,31 @@ export async function registerRoutes(
       }
       if (changesMade.length > 0) {
         notifyWatchers(id, changesMade, userId);
+      }
+      
+      // Auto-watch logic for reassignment
+      if (oldTask.assignedTo !== updated.assignedTo) {
+        // Remove old watcher if they were assigned
+        if (oldTask.assignedTo) {
+          const oldUser = await storage.getUserByEmail(oldTask.assignedTo);
+          if (oldUser) {
+            await storage.removeWatcher(id, oldUser.userId);
+          }
+        }
+        
+        // Add new watcher and notify
+        if (updated.assignedTo) {
+          const newUser = await storage.getUserByEmail(updated.assignedTo);
+          if (newUser) {
+            // Check if they are already watching just in case to safely avoid dupes although DB handles it
+            const isWatching = await storage.isWatching(id, newUser.userId);
+            if (!isWatching) {
+              await storage.addWatcher(id, newUser.userId);
+            }
+            // @ts-ignore
+            notifyAssignee(id, req.user.userId, updated.assignedTo);
+          }
+        }
       }
       
       // @ts-ignore

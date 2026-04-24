@@ -178,3 +178,63 @@ export async function notifyWatchers(
   }
 }
 
+export async function notifyAssignee(
+  taskId: number,
+  assignerUserId: number,
+  assigneeEmail: string
+) {
+  try {
+    const task = await storage.getTask(taskId);
+    if (!task) return;
+    
+    let assignerName = 'Someone';
+    if (assignerUserId) {
+      const assigner = await storage.getUser(assignerUserId);
+      if (assigner) {
+        assignerName = assigner.fullName || assigner.email;
+      }
+    }
+    
+    const taskLink = `${process.env.APP_URL || 'http://localhost:5000'}/tasks?taskId=${taskId}`;
+    const taskDescSnippet = task.taskDescription.length > 200 ? task.taskDescription.substring(0, 200) + '...' : task.taskDescription;
+    const shortDescSnippet = task.taskDescription.length > 40 ? task.taskDescription.substring(0, 40) + '...' : task.taskDescription;
+    
+    const html = \`
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; background-color: #ffffff;">
+        <div style="background-color: #10b981; color: #ffffff; padding: 20px 24px;">
+          <h2 style="margin: 0; font-size: 18px; font-weight: 600;">You have been assigned to Task #\${taskId}</h2>
+        </div>
+        <div style="padding: 24px;">
+          <p style="margin: 0 0 16px 0; font-size: 15px; color: #374151;">
+            <strong>\${assignerName}</strong> assigned you to a task.
+          </p>
+          
+          <div style="margin-bottom: 24px; padding-left: 14px; border-left: 3px solid #e5e7eb;">
+            <p style="margin: 0; font-size: 15px; color: #4b5563; font-style: italic;">
+              <strong>Task Description:</strong> \${taskDescSnippet}
+            </p>
+          </div>
+          
+          <a href="\${taskLink}" style="display: inline-block; background-color: #10b981; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 500;">View in Application</a>
+        </div>
+        <div style="background-color: #f3f4f6; padding: 16px 24px; border-top: 1px solid #e5e7eb;">
+          <p style="margin: 0; font-size: 12px; color: #6b7280;">
+            You are receiving this email because you were assigned to this task.
+          </p>
+        </div>
+      </div>
+    \`;
+    
+    const subject = \`[Assigned] Task #\${taskId}: \${shortDescSnippet}\`;
+    
+    queueEmail(assigneeEmail, subject, html);
+    
+    logger.info('EMAIL', 'notifyAssignee', 'QUEUED', 'Assignment notification queued', { 
+      taskId, 
+      assigneeEmail 
+    });
+  } catch (error) {
+    logger.error('EMAIL', 'notifyAssignee', 'ERROR', 'Failed to queue assignment notification', error);
+  }
+}
+
